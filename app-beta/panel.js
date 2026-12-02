@@ -28,19 +28,29 @@ async function updTask(id, fields) {
 // ---------------- tabs ----------------
 let wideMode = false;
 let lastLeft = 'tasks';                 // in wide mode the chat is always docked; this is the main view
-let lastWork = 'tasks';                                  // the Tasks area holds Tasks and Notebook; remember which one
+let lastWork = 'tasks';                                  // the Tasks area holds Tasks, Notebook and Site; remember which one
+// Site is the notebook's "Site" folder (HTML docs) shown on its own; Notebook hides that folder
+const SITE = 'Site';
+const isNbTab = (t = currentTab) => t === 'notebook' || t === 'site';
+const siteMode = () => currentTab === 'site';
+const siteDocPath = (p) => p === SITE || String(p || '').startsWith(SITE + '/');
+const withExt = (p) => /\.(md|html?)$/i.test(p) ? p : p + '.md';
+const nbTabFor = (p) => siteDocPath(p) ? 'site' : 'notebook';
+let currentTabWas = null;
 function showTab(tab) {
   if (tab === 'work') tab = lastWork;
   if (tab === 'money' && !moneyOn) tab = lastWork;
   if (wideMode && tab === 'chat') { setTimeout(() => $('#input').focus(), 30); tab = lastLeft; }
-  if (tab === 'tasks' || tab === 'notebook') lastWork = tab;
+  if (tab === 'tasks' || isNbTab(tab)) lastWork = tab;
   if (tab !== 'chat' && tab !== 'settings') lastLeft = tab;
   currentTab = tab;
-  $$('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab || (b.dataset.area === 'work' && tab === 'notebook')));
+  $$('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab || (b.dataset.area === 'work' && isNbTab(tab))));
   $$('.area-seg button').forEach((b) => b.classList.toggle('on', b.dataset.sub === tab));
-  $$('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${tab}`));
+  const leaving = currentTabWas !== tab && isNbTab(currentTabWas) && isNbTab(tab);
+  currentTabWas = tab;
+  $$('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${tab === 'site' ? 'notebook' : tab}`));
   if (tab === 'chat') setTimeout(() => $('#input').focus(), 30);
-  if (tab === 'notebook') loadTree();
+  if (isNbTab(tab)) { if (leaving && openPath && siteDocPath(openPath) !== (tab === 'site')) { openPath = null; setEditing(false); $('#nb-search').value = ''; } applySiteChrome(); loadTree(); }
   if (tab === 'tasks') loadTasks();
   if (tab === 'settings') { loadSettings(); if (window.Voice) Voice.load(); loadMemory(); loadExpert(); loadNews(); }
   if (tab === 'money' && window.Money) Money.show();
@@ -80,7 +90,7 @@ if (S.onShowView) S.onShowView(async (opts = {}) => {
     presentBar('#view-money', I18n.t('{0} is showing:', who) + ` <b>${escH(what || I18n.t('Money'))}</b>`, () => window.Money && Money.clearFocus && Money.clearFocus());
     return;
   }
-  if (opts.view === 'page' && opts.page) { lastWork = 'notebook'; showTab('notebook'); let p = opts.page; if (!/\.md$/.test(p)) p += '.md'; setTimeout(() => openPage(p), 150); return; }
+  if (opts.view === 'page' && opts.page) { const p = withExt(opts.page); lastWork = nbTabFor(p); showTab(lastWork); setTimeout(() => openPage(p), 150); return; }
   // tasks: tree, table or timeline, maybe one project / area
   const view = opts.view === 'timeline' || opts.view === 'table' || opts.view === 'tree' ? opts.view : opts.view === 'tasks' ? null : 'timeline';
   if (view) try { localStorage.setItem(viewKey(), view); } catch {}
@@ -127,7 +137,7 @@ $('#btn-settings').addEventListener('click', () => showTab(currentTab === 'setti
 $('#btn-close').addEventListener('click', () => S.hide());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'F11') { e.preventDefault(); S.setWide(!wideMode); return; }
-  if (e.key === 'Escape' && !wideMode && !(currentTab === 'notebook' && !$('#nb-editor').hidden)) S.hide();
+  if (e.key === 'Escape' && !wideMode && !(isNbTab() && !$('#nb-editor').hidden)) S.hide();
 });
 
 // ---- wide (full-screen workspace) mode ----
@@ -154,7 +164,7 @@ document.addEventListener('click', (e) => {
   if (ch) { e.preventDefault(); showTab('chat'); openPastChat(ch.dataset.chat); return; }
   // a page the buddy quoted from ("Source: [Vendor quote](page:Projects/Vendor.md)")
   const pg = e.target.closest('[data-page]');
-  if (pg && !pg.classList.contains('td-pg')) { e.preventDefault(); let p = decodeURIComponent(pg.dataset.page); if (!/\.md$/.test(p)) p += '.md'; showTab('notebook'); setTimeout(() => openPage(p), 200); }
+  if (pg && !pg.classList.contains('td-pg')) { e.preventDefault(); const p = withExt(decodeURIComponent(pg.dataset.page)); showTab(nbTabFor(p)); setTimeout(() => openPage(p), 200); }
 });
 
 // ---------------- chat ----------------
@@ -885,7 +895,7 @@ $('#btn-undo').addEventListener('click', async () => {
   const r = await S.undo();
   if (r.undone.length) toast(`Undid: ${r.undone[0]}`);
   refreshUndo();
-  if (currentTab === 'notebook') loadTree();
+  if (isNbTab()) loadTree();
   if (currentTab === 'tasks') loadTasks();
 });
 S.onNotebookChanged(() => refreshUndo());
@@ -1246,16 +1256,39 @@ function iconBtn(icon, title, fn) {
 async function loadTree() {
   if (openPath && !wideMode) return openPage(openPath, true);
   if (openPath && wideMode) openPage(openPath, true);     // side by side: refresh both
-  const nodes = await S.nested();
+  const all = await S.nested();
+  const site = siteMode();
+  const siteNode = all.find((n) => n.type === 'dir' && n.name === SITE);
+  const nodes = site ? siteOnly(siteNode ? siteNode.children : []) : all.filter((n) => n !== siteNode);
+  const rootPath = site ? SITE : '';
   const tree = $('#nb-tree');
   tree.innerHTML = '';
-  for (const n of sortNodes(nodes, '')) tree.append(renderNode(n, 0, ''));
-  const drop = el('div', 'root-drop', 'Drop here to move to the top level');
-  makeDropTarget(drop, '');
+  for (const n of sortNodes(nodes, rootPath)) tree.append(renderNode(n, 0, rootPath));
+  if (site && !nodes.length) {
+    const empty = el('div', 'tempty site-empty', I18n.t('No docs yet. Make a folder like "Documentation", then add HTML docs to it: + Doc to paste HTML, or Import for .html files.'));
+    tree.append(empty);
+  }
+  const drop = el('div', 'root-drop', site ? I18n.t('Drop here to move to the top of Site') : 'Drop here to move to the top level');
+  makeDropTarget(drop, rootPath);
   tree.append(drop);
   $('#nb-list').hidden = false;
   if (!(wideMode && openPath)) $('#nb-page').hidden = true;
   if ($('#nb-search').value.trim().length >= 2) runSearch();
+}
+
+// Site shows HTML docs and folders only
+function siteOnly(nodes) {
+  return nodes.filter((n) => n.type === 'dir' || n.kind === 'html').map((n) => n.type === 'dir' ? { ...n, children: siteOnly(n.children) } : n);
+}
+function applySiteChrome() {
+  const site = siteMode();
+  $('#nb-title').textContent = I18n.t(site ? 'Your site' : 'Your notebook');
+  $('#btn-newpage').hidden = site;
+  $('#btn-newdoc').hidden = !site;
+  $('#btn-importdoc').hidden = !site;
+  $('#btn-newfolder').title = I18n.t(site ? 'New folder in Site' : 'New folder at the top level');
+  $('#nb-search').placeholder = I18n.t(site ? 'Search docs (Ctrl+F)' : 'Search pages and tasks (Ctrl+F)');
+  $('#nb-back').textContent = I18n.t(site ? '← All docs' : '← All pages');
 }
 
 function renderNode(node, depth, parent) {
@@ -1272,7 +1305,7 @@ function renderNode(node, depth, parent) {
     const name = el('span', 'tname'); name.textContent = node.name;
     const count = el('span', 'tcount'); count.textContent = countPages(node) || '';
     const acts = el('span', 'tacts');
-    acts.append(iconBtn('plusPage', 'New page here', () => inlineCreate(node, wrap, depth, 'page')));
+    if (!siteMode()) acts.append(iconBtn('plusPage', 'New page here', () => inlineCreate(node, wrap, depth, 'page')));
     acts.append(iconBtn('plusFolder', 'New folder here', () => inlineCreate(node, wrap, depth, 'folder')));
     acts.append(iconBtn('plusDoc', 'New HTML doc here (paste HTML)', () => inlineCreate(node, wrap, depth, 'doc')));
     acts.append(iconBtn('importDoc', 'Import .html files here', () => importHtmlDocs(node.path)));
@@ -1285,7 +1318,7 @@ function renderNode(node, depth, parent) {
     kids.hidden = !open;
     for (const c of sortNodes(node.children, node.path)) kids.append(renderNode(c, depth + 1, node.path));
     if (!node.children.length) {
-      const empty = el('div', 'tempty', 'Empty: drag pages here');
+      const empty = el('div', 'tempty', siteMode() ? I18n.t('Empty: add or drop HTML docs here') : 'Empty: drag pages here');
       empty.style.paddingLeft = `${30 + depth * 16}px`;
       kids.append(empty);
     }
@@ -1394,7 +1427,8 @@ function inlineCreate(parentNode, wrap, depth, kind) {
   const inp = inlineInput('', async (v) => {
     row.remove();
     if (!v) return;
-    const parent = parentNode ? parentNode.path : '';
+    const parent = parentNode ? parentNode.path : siteMode() ? SITE : '';
+    if (parent === SITE) await S.mkdir('', SITE).catch(() => {});
     const r = kind === 'folder' ? await S.mkdir(parent, v) : kind === 'doc' ? await S.newHtmlDoc(parent, v, '') : await S.newPage(parent, v);
     if (!r.ok) return toast(r.error);
     if (kind === 'page' || kind === 'doc') { openPath = null; await loadTree(); await openPage(r.result); setEditing(true); if (kind === 'doc') { $('#nb-text').select(); toast(I18n.t('Paste your HTML here, then Save.')); } }
@@ -1417,6 +1451,8 @@ async function trashItem(node) {
 
 $('#btn-newfolder').addEventListener('click', () => inlineCreate(null, null, -1, 'folder'));
 $('#btn-newpage').addEventListener('click', () => inlineCreate(null, null, -1, 'page'));
+$('#btn-newdoc').addEventListener('click', () => inlineCreate(null, null, -1, 'doc'));
+$('#btn-importdoc').addEventListener('click', async () => { await S.mkdir('', SITE).catch(() => {}); importHtmlDocs(SITE); });
 
 // ---- page view: clickable checkboxes, images, jump to a search hit ----
 let openSource = '';
@@ -1503,7 +1539,7 @@ async function openPage(p, quiet) {
     if (m && openMtime && Math.abs(m - openMtime) > 1) $('#nb-changed').hidden = false;
   }
   openPath = p;
-  $('#nb-path').textContent = p.replace(/\.(md|html?)$/i, '');
+  $('#nb-path').textContent = (siteDocPath(p) ? p.slice(SITE.length + 1) : p).replace(/\.(md|html?)$/i, '');
   $('#nb-edit').hidden = p === 'Tasks.md' || editing;
   $('#nb-edit').textContent = isHtmlDoc(p) ? I18n.t('Edit HTML') : I18n.t('Edit');
   for (const id of ['#nb-look', '#nb-copyhtml']) $(id).hidden = !isHtmlDoc(p) || editing;
@@ -1648,6 +1684,7 @@ async function runSearch() {
   if (q.length < 2) { results.hidden = true; $('#nb-tree').hidden = false; return; }
   const r = await S.search(q);
   if ($('#nb-search').value.trim() !== q) return;          // a newer search is on its way
+  if (siteMode()) { r.pages = r.pages.filter((pg) => siteDocPath(pg.path)); r.tasks = []; } else r.pages = r.pages.filter((pg) => !siteDocPath(pg.path));
   results.innerHTML = '';
   results.hidden = false;
   $('#nb-tree').hidden = true;
@@ -1656,7 +1693,7 @@ async function runSearch() {
   for (const pg of r.pages) {
     const g = el('div', 'sr-page');
     const head = el('button', 'sr-title');
-    head.append(el('span', 'ticon pg', ICON.page), highlight(pg.path.replace(/\.md$/, ''), q));
+    head.append(el('span', 'ticon pg', isHtmlDoc(pg.path) ? ICON.doc : ICON.page), highlight((siteMode() ? pg.path.slice(SITE.length + 1) : pg.path).replace(/\.(md|html?)$/i, ''), q));
     head.addEventListener('click', () => { pendingJump = pg.hits[0] ? { line: pg.hits[0].line, query: q } : null; openPage(pg.path); });
     g.append(head);
     for (const h of pg.hits.slice(0, 5)) {
@@ -1687,12 +1724,12 @@ $('#nb-search').addEventListener('input', () => { clearTimeout(searchTimer); sea
 $('#nb-search').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; runSearch(); } });
 $('#nb-clear').addEventListener('click', () => { $('#nb-search').value = ''; runSearch(); $('#nb-search').focus(); });
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); showTab('notebook'); if (openPath) { openPath = null; setEditing(false); loadTree(); } setTimeout(() => $('#nb-search').focus(), 50); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!isNbTab()) showTab('notebook'); if (openPath) { openPath = null; setEditing(false); loadTree(); } setTimeout(() => $('#nb-search').focus(), 50); }
 });
 
 
 S.onNotebookChanged(() => {
-  if (currentTab === 'notebook') loadTree();
+  if (isNbTab()) loadTree();
   if (currentTab === 'tasks') loadTasks();
 });
 
@@ -1717,7 +1754,7 @@ const SKIP_PAGE = (name) => /^README$/i.test(name) || /\((conflict [^)]*|from th
 function projectsFromTree(nodes) {
   const out = [];   // { area, category, project }
   for (const n of nodes) {
-    if (n.type !== 'dir' || ['Daily', 'Notes', 'Inbox files'].includes(n.name)) continue;
+    if (n.type !== 'dir' || ['Daily', 'Notes', 'Inbox files', SITE].includes(n.name)) continue;
     const area = n.name === 'Projects' ? null : n.name;
     for (const c of n.children) {
       if (c.type === 'file' && !SKIP_PAGE(c.name)) out.push({ area, category: null, project: c.name, path: c.path });
@@ -1782,7 +1819,7 @@ async function loadTaskTree() {
   }
   if (!showDone && !taskFocus) {
     areaOf('');
-    for (const top of nodes) if (top.type === 'dir' && !BUILT_IN.includes(top.name) && top.name !== 'Inbox files') areaOf(top.name);
+    for (const top of nodes) if (top.type === 'dir' && !BUILT_IN.includes(top.name) && top.name !== 'Inbox files' && top.name !== SITE) areaOf(top.name);
   }
   for (const t of list) {
     if (t.project) proj(t.area, t.project).tasks.push(t);

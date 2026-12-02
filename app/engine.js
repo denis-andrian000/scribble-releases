@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.31.0";
+globalThis.__SCRIBBLE_VERSION__ = "1.32.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -4355,14 +4355,14 @@ ${block}`;
           const out = {};
           const builtIn = /* @__PURE__ */ new Set(["Daily", "Projects", "Notes"]);
           for (const top of fs2.readdirSync(this.root, { withFileTypes: true })) {
-            if (!top.isDirectory() || top.name.startsWith(".") || builtIn.has(top.name) || top.name === "Inbox files") continue;
+            if (!top.isDirectory() || top.name.startsWith(".") || builtIn.has(top.name) || top.name === "Inbox files" || top.name === "Site") continue;
             out[top.name] = fs2.readdirSync(path.join(this.root, top.name), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort();
           }
           return out;
         }
         // Every project page with where it lives: [{ name, area, category, path, open }], for "where does this task go?"
         projectPlaces() {
-          const skip = /^(Daily|Notes|Inbox files)\//;
+          const skip = /^(Daily|Notes|Inbox files|Site)\//;
           const open = {};
           for (const t of this.loadTasks()) if (t.project && !["done", "cancelled"].includes(t.status)) open[t.project.toLowerCase()] = (open[t.project.toLowerCase()] || 0) + 1;
           const out = [];
@@ -4385,7 +4385,7 @@ ${block}`;
         // Find an existing project page by name in Projects/ or any area folder.
         findProject(name) {
           const target = slugify(name).toLowerCase();
-          const skip = /^(Daily|Notes)\//;
+          const skip = /^(Daily|Notes|Site)\//;
           const hit = this.tree().find((p) => !skip.test(p.path) && p.path.includes("/") && p.path.split("/").pop().replace(/\.md$/, "").toLowerCase() === target);
           return hit ? hit.path : null;
         }
@@ -4532,8 +4532,8 @@ ${goal || "_Not set yet._"}
         destinations() {
           const pages = this.tree().map((p) => p.path).filter((p) => p !== "Tasks.md");
           const builtIn = /* @__PURE__ */ new Set(["Daily", "Projects", "Notes"]);
-          const areas = [...new Set(pages.filter((p) => p.includes("/")).map((p) => p.split("/")[0]).filter((a) => !builtIn.has(a)))].sort();
-          const projects = new Set(pages.filter((p) => p.includes("/") && !/^(Daily|Notes|Inbox files)\//.test(p) && !/README\.md$/i.test(p) && !/\((conflict [^)]*|from this computer)\)\.md$/.test(p)).map((p) => p.split("/").pop().replace(/\.md$/, "")));
+          const areas = [...new Set(pages.filter((p) => p.includes("/")).map((p) => p.split("/")[0]).filter((a) => !builtIn.has(a) && a !== "Site" && a !== "Inbox files"))].sort();
+          const projects = new Set(pages.filter((p) => p.includes("/") && !/^(Daily|Notes|Inbox files|Site)\//.test(p) && !/README\.md$/i.test(p) && !/\((conflict [^)]*|from this computer)\)\.md$/.test(p)).map((p) => p.split("/").pop().replace(/\.md$/, "")));
           const cats = this.categories();
           const categories = [...new Set(Object.values(cats).flat())].sort();
           for (const t of this.loadTasks()) if (t.project) projects.add(t.project);
@@ -36409,7 +36409,7 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
         },
         {
           name: "write_page",
-          description: 'Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it. A path ending in .html makes an HTML doc (documentation the user keeps as a web page): write one complete, self-contained HTML file (inline <style>, no external scripts or fonts), clear headings, tables for inventories and settings, code blocks for commands. Put docs in a "Docs" folder inside the right Project folder unless the user says where.',
+          description: 'Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it. A path ending in .html makes an HTML doc (documentation the user keeps as a web page): write one complete, self-contained HTML file (inline <style>, no external scripts or fonts), clear headings, tables for inventories and settings, code blocks for commands. HTML docs live in the Site tab: put them under "Site/Documentation/" (e.g. "Site/Documentation/Infra Docs/Database/PostgreSQL Standby.html"), in the folder that fits, unless the user says where. Only .html files go in Site.',
           input_schema: {
             type: "object",
             properties: { path: { type: "string" }, content: { type: "string", description: "Full markdown content (or full HTML for a .html doc)." } },
@@ -36827,6 +36827,7 @@ You own a notebook: a folder of markdown files the user can open in any editor.
 - Projects/<name>.md: default home for project pages (Status, Goal and a dated "## Log")
 - Notes/<topic>.md: longer-lived topic notes (ideas, how-tos, meeting notes)
 - Area folders the user creates (for example "Work/"). An area holds project pages, usually grouped in category sub-folders: <Area>/<Category>/<Project>.md. Use list_pages to see what exists. New work projects go in the best-fitting existing category; ask if none fits.
+- Site/: the user's documentation site (the "Site" tab), HTML docs only, e.g. Site/Documentation/Infra Docs/\u2026. It is not an area: never put tasks or project pages there.
 - Tasks.md: generated from the task tracker; change tasks only with the task tools
 
 Task notes and checklists: when the user says something about one specific task (progress, a blocker, who said what, a decision), add it to that task with update_task add_note, not to the daily page. Small steps inside a task (one per department, per site, per person) go in its checklist; "HR sudah" / "IT done" ticks the matching item (checklist_done). When the last item is ticked, ask whether to mark the task Done instead of doing it. A step that needs its own dates is its own task, not a checklist item.
@@ -39738,7 +39739,19 @@ Content-Type: application/octet-stream\r
         "Import .html files here": "Impor file .html ke sini",
         "Doc name": "Nama dokumen",
         "Paste your HTML here, then Save.": "Tempel HTML-mu di sini, lalu Simpan.",
-        "HTML doc": "Dokumen HTML"
+        "HTML doc": "Dokumen HTML",
+        Site: "Situs",
+        "Your site": "Situsmu",
+        "+ Doc": "+ Dokumen",
+        "New HTML doc in Site (paste HTML)": "Dokumen HTML baru di Situs (tempel HTML)",
+        "Import .html files into Site": "Impor file .html ke Situs",
+        "New folder in Site": "Folder baru di Situs",
+        "Search docs (Ctrl+F)": "Cari dokumen (Ctrl+F)",
+        "\u2190 All docs": "\u2190 Semua dokumen",
+        'No docs yet. Make a folder like "Documentation", then add HTML docs to it: + Doc to paste HTML, or Import for .html files.': 'Belum ada dokumen. Buat folder seperti "Documentation", lalu tambahkan dokumen HTML: + Dokumen untuk menempel HTML, atau Impor untuk file .html.',
+        "Drop here to move to the top of Site": "Lepas di sini untuk memindahkan ke bagian atas Situs",
+        "Empty: add or drop HTML docs here": "Kosong: tambahkan atau lepas dokumen HTML di sini",
+        "Tasks, notebook or site": "Tugas, buku catatan, atau situs"
       };
     }
   });
@@ -40013,7 +40026,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.31.0",
+        version: "1.32.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40087,6 +40100,58 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.32.0",
+          date: "2026-12-02",
+          en: [
+            {
+              title: "Added",
+              items: [
+                "**Site tab.** Tasks | Notebook | Site: your HTML docs now have their own place, laid out like a documentation site (for example Documentation \u203A Infra Docs \u203A Database). Notebook stays for notes and pages, and Tasks no longer shows doc folders as empty projects.",
+                "In Site: + Folder, + Doc (paste HTML) and Import .html files; every folder keeps its own New doc and Import buttons, and you can drag docs between folders. Search in Site looks only through your docs."
+              ],
+              kind: "feature"
+            },
+            {
+              title: "Changed",
+              items: [
+                "Your buddy saves new HTML docs in Site (under Documentation) instead of a Docs folder inside a project."
+              ],
+              kind: "improved"
+            },
+            {
+              title: "Fixed",
+              items: [
+                "Opening an HTML doc from a link in the chat opened a page that didn't exist."
+              ],
+              kind: "fix"
+            }
+          ],
+          id: [
+            {
+              title: "Baru",
+              items: [
+                "**Tab Situs.** Tugas | Buku catatan | Situs: dokumen HTML-mu kini punya tempat sendiri, tersusun seperti situs dokumentasi (misalnya Documentation \u203A Infra Docs \u203A Database). Buku catatan tetap untuk catatan dan halaman, dan Tugas tidak lagi menampilkan folder dokumen sebagai proyek kosong.",
+                "Di Situs: + Folder, + Dokumen (tempel HTML) dan Impor file .html; setiap folder tetap punya tombol Dokumen baru dan Impor, dan dokumen bisa diseret antar folder. Pencarian di Situs hanya mencari di dokumenmu."
+              ],
+              kind: "feature"
+            },
+            {
+              title: "Diubah",
+              items: [
+                "Buddy menyimpan dokumen HTML baru di Situs (di bawah Documentation), bukan lagi di folder Docs di dalam proyek."
+              ],
+              kind: "improved"
+            },
+            {
+              title: "Diperbaiki",
+              items: [
+                "Membuka dokumen HTML dari tautan di obrolan membuka halaman yang tidak ada."
+              ],
+              kind: "fix"
+            }
+          ]
+        },
         {
           v: "1.31.0",
           date: "2026-12-02",
@@ -40663,20 +40728,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 `**Your buddy remembers you.** When you tell it something lasting (who you work with, how you like your reports, what you're working on), it keeps a short line and shows "\u{1F9E0} Remembered: \u2026" with Undo. Every new chat starts knowing it, so "bikinin laporan mingguan" already knows it's for Pak James, WhatsApp style. Say "lupakan soal itu" / "forget that" to remove something.`,
                 '**It looks back at past chats**: "waktu itu kita ngobrolin harga vendor berapa?" finds the earlier chat and links to it (tap to open).',
                 "**Settings \u2192 Buddy \u2192 Memory**: everything it knows, by section (About you, How you like things, People, Ongoing work), with the day it learned each line. Delete any line, add your own, or forget everything. Two switches: remember things from chats, and look back at past chats. It's the page Memory.md in your notebook, so it syncs and you can edit it there too. Passwords, PINs, card and ID numbers are never kept."
-              ],
-              kind: "feature"
-            }
-          ]
-        },
-        {
-          v: "1.23.0",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Added",
-              items: [
-                "**Wallet badges**: well-known wallets and banks (GoPay, DANA, OVO, ShopeePay, LinkAja, BCA, Mandiri, BRI, BNI, BSI, BTN, CIMB, Jago, Jenius, SeaBank and more) get a badge in their familiar colour with their initials, picked from the wallet's name. Other wallets keep their coloured dot.",
-                "**Your own wallet picture**: Money \u2192 Wallets \u2192 Edit \u2192 Set picture. Use any image you like (for example the logo saved from your bank's site); it's kept small with your data and syncs to your devices."
               ],
               kind: "feature"
             }

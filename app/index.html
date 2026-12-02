@@ -113,11 +113,13 @@
   <!-- NOTEBOOK -->
   <section id="view-notebook" class="view">
     <div id="nb-list">
-      <div class="seg area-seg" role="tablist" aria-label="Tasks or notebook"><button type="button" data-sub="tasks">Tasks</button><button type="button" data-sub="notebook">Notebook</button></div>
+      <div class="seg area-seg" role="tablist" aria-label="Tasks, notebook or site"><button type="button" data-sub="tasks">Tasks</button><button type="button" data-sub="notebook">Notebook</button><button type="button" data-sub="site">Site</button></div>
       <div class="list-head">
-        <span>Your notebook</span>
+        <span id="nb-title">Your notebook</span>
         <span class="spacer"></span>
         <button class="link" id="btn-newpage" title="New page at the top level">+ Page</button>
+        <button class="link" id="btn-newdoc" title="New HTML doc in Site (paste HTML)" hidden>+ Doc</button>
+        <button class="link" id="btn-importdoc" title="Import .html files into Site" hidden>Import</button>
         <button class="link" id="btn-newfolder" title="New folder at the top level">+ Folder</button>
         <button class="link" id="btn-openfolder">Open folder</button>
       </div>
@@ -201,7 +203,7 @@
   <!-- TASKS -->
   <section id="view-tasks" class="view">
     <div class="task-toolbar">
-      <div class="seg area-seg" role="tablist" aria-label="Tasks or notebook"><button type="button" data-sub="tasks">Tasks</button><button type="button" data-sub="notebook">Notebook</button></div>
+      <div class="seg area-seg" role="tablist" aria-label="Tasks, notebook or site"><button type="button" data-sub="tasks">Tasks</button><button type="button" data-sub="notebook">Notebook</button><button type="button" data-sub="site">Site</button></div>
       <div class="seg" id="task-filter-seg">
         <button data-filter="open" class="on">Open</button>
         <button data-filter="done">Done</button>
