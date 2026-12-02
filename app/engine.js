@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.33.0";
+globalThis.__SCRIBBLE_VERSION__ = "1.33.1";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -36375,7 +36375,7 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
       var { chatOpenAI, PROVIDERS } = require_providers();
       var { localDate, localTime, missingFields, htmlText } = require_notebook();
       var fs2 = require_vfs();
-      var WRITE_TOOLS = /* @__PURE__ */ new Set(["capture_note", "write_page", "save_doc", "append_to_page", "add_task", "update_task", "delete_task", "create_project", "log_project", "move_tasks", "create_folder", "remove_project"]);
+      var WRITE_TOOLS = /* @__PURE__ */ new Set(["capture_note", "write_page", "save_doc", "rename_page", "append_to_page", "add_task", "update_task", "delete_task", "create_project", "log_project", "move_tasks", "create_folder", "remove_project"]);
       var Planner = require_planner();
       var { rp } = require_money();
       var STOP = new Set("the and for what did does was were with that this from how much when where who which have has you your are not can about into last yang dan untuk apa ini itu dari ada kapan berapa siapa dengan atau juga sudah udah aku kamu saya di ke pada bulan".split(" "));
@@ -36414,6 +36414,15 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
             type: "object",
             properties: { path: { type: "string" }, content: { type: "string", description: "Full markdown content (or full HTML for a .html doc)." } },
             required: ["path", "content"]
+          }
+        },
+        {
+          name: "rename_page",
+          description: 'Rename a page or HTML doc in place (same folder), e.g. prefix an outdated doc with "ARCHIVE - ". For an HTML doc it also puts the new name in its <title> and main heading. Use this for any rename; never rewrite a page just to change its name.',
+          input_schema: {
+            type: "object",
+            properties: { path: { type: "string", description: 'Current path, e.g. "Site/Penguin/Chatwoot/Chatwoot Internal Ticketing/Chatwoot Internal Ticket.html"' }, new_name: { type: "string", description: "New name without folder or extension." } },
+            required: ["path", "new_name"]
           }
         },
         {
@@ -36981,6 +36990,18 @@ Two-way saving: every change you make to the notebook or tasks is shown to the u
             }
             case "write_page":
               return { saved_to: nb.write(input.path, input.content) };
+            case "rename_page": {
+              const newRel = nb.rename(input.path, String(input.new_name || "").trim());
+              if (/\.html?$/i.test(newRel)) {
+                const name2 = newRel.split("/").pop().replace(/\.html?$/i, "");
+                const esc = name2.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+                const html = nb.read(newRel);
+                let out = html.replace(/(<title[^>]*>)[\s\S]*?(<\/title>)/i, `$1${esc}$2`);
+                out = out.replace(/(<h1[^>]*>)([^<]*)(<\/h1>)/i, `$1${esc}$3`);
+                if (out !== html) nb.write(newRel, out);
+              }
+              return { renamed_to: newRel, link: `[${newRel.split("/").pop().replace(/\.(md|html?)$/i, "")}](page:${encodeURI(newRel)})` };
+            }
             case "save_doc": {
               const plan = this.docPlan(input);
               const rel = `${plan.folder.replace(/\/+$/, "")}/${plan.name}.html`;
@@ -37620,6 +37641,8 @@ The time now: ${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 5)}.`;
             return `Rewrote ${pg(input.path)}`;
           case "save_doc":
             return `Saved doc ${input.name || ""}`.trim();
+          case "rename_page":
+            return `Renamed ${pg(input.path)} to ${input.new_name}`;
           case "append_to_page":
             return `Added to ${pg(input.path)}`;
           case "add_task":
@@ -39828,7 +39851,8 @@ Content-Type: application/octet-stream\r
         "Save doc to Site": "Simpan dokumen ke Situs",
         "Saved doc": "Dokumen disimpan",
         "Saved in": "Disimpan di",
-        "replaces the doc with this name": "menggantikan dokumen dengan nama ini"
+        "replaces the doc with this name": "menggantikan dokumen dengan nama ini",
+        Renamed: "Diganti namanya"
       };
     }
   });
@@ -40103,7 +40127,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.33.0",
+        version: "1.33.1",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40177,6 +40201,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.33.1",
+          date: "2026-12-02",
+          en: [
+            {
+              title: "Fixed",
+              items: [
+                'Asking the buddy to rename a doc or page ("make the title ARCHIVE") made it try to rewrite the whole doc under a new name, and on a long doc it ran out of room. It now renames it in place, and for an HTML doc the new name also goes into its title and main heading.'
+              ],
+              kind: "fix"
+            }
+          ],
+          id: [
+            {
+              title: "Diperbaiki",
+              items: [
+                'Meminta buddy mengganti nama dokumen atau halaman ("jadikan judulnya ARCHIVE") membuatnya mencoba menulis ulang seluruh dokumen dengan nama baru, dan pada dokumen panjang ia kehabisan ruang. Sekarang namanya langsung diganti di tempat, dan untuk dokumen HTML nama barunya juga dipakai di judul dan heading utamanya.'
+              ],
+              kind: "fix"
+            }
+          ]
+        },
         {
           v: "1.33.0",
           date: "2026-12-02",
@@ -40819,19 +40865,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
               kind: "improved"
             }
           ]
-        },
-        {
-          v: "1.25.0",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Added",
-              items: [
-                `**Drop the buddy on your meeting** (Windows app): drag the buddy onto a Google Meet, Zoom or Teams window (browser or app) and it stays there with \u{1F3A7}, listening to the call: everyone's voices from your computer's sound, plus your mic. Drag it off the window when the meeting ends and it writes a meeting page with a summary, decisions and action items, and offers your action items as tasks. A "Listening to Google Meet \xB7 12 min" bar in the chat has Stop too. Uses your OpenRouter key (Settings \u2192 Buddy \u2192 Voice) to turn speech into text; turn it off in Settings \u2192 App \u2192 General.`
-              ],
-              kind: "feature"
-            }
-          ]
         }
       ];
     }
@@ -41348,6 +41381,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
         read_page: "Read",
         write_page: "Wrote",
         save_doc: "Saved doc",
+        rename_page: "Renamed",
         append_to_page: "Added to",
         search_notes: "Searched for",
         add_task: "Added task",
@@ -42184,6 +42218,7 @@ In one short line say what it is, then offer what to do with it as options (add 
         append_to_page: "Add to page",
         write_page: "Rewrite page",
         save_doc: "Save doc to Site",
+        rename_page: "Rename",
         add_task: "New task",
         update_task: "Update task",
         delete_task: "Delete task",
