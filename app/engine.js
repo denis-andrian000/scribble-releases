@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.30.4";
+globalThis.__SCRIBBLE_VERSION__ = "1.31.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -4098,6 +4098,9 @@ var __dirname = '/app/src', __filename = '/app/src/main.js';
         if (!PRIORITIES.includes(t.priority)) m.push("priority");
         return m;
       }
+      function htmlText(html) {
+        return String(html || "").replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/table|\/pre|hr)[^>]*>/gi, "\n").replace(/<\/t[dh]>/gi, " | ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n");
+      }
       function slugify(name) {
         return String(name).trim().replace(/[\\/:*?"<>|#]+/g, "-").replace(/\s+/g, " ").slice(0, 80) || "untitled";
       }
@@ -4199,7 +4202,7 @@ var __dirname = '/app/src', __filename = '/app/src/main.js';
         resolve(rel) {
           if (!rel || typeof rel !== "string") throw new Error('A page path is required, e.g. "Notes/Ideas.md".');
           let clean = rel.replace(/\\/g, "/").replace(/^\/+/, "");
-          if (!clean.toLowerCase().endsWith(".md")) clean += ".md";
+          if (!/\.(md|html?)$/i.test(clean)) clean += ".md";
           const full = path.resolve(this.root, clean);
           if (full !== this.root && !full.startsWith(this.root + path.sep)) {
             throw new Error("That path is outside the notebook.");
@@ -4272,12 +4275,43 @@ ${block}`;
           this._put(full, existing.endsWith("\n") ? existing : existing + "\n");
           return this.rel(full);
         }
+        // HTML docs: every .html file in the notebook
+        htmlDocs() {
+          const out = [];
+          const walk = (dir) => {
+            for (const e of fs2.readdirSync(dir, { withFileTypes: true })) {
+              if (e.name.startsWith(".")) continue;
+              const full = path.join(dir, e.name);
+              if (e.isDirectory()) walk(full);
+              else if (/\.html?$/i.test(e.name)) {
+                const st = fs2.statSync(full);
+                out.push({ path: this.rel(full), size: st.size, modified: st.mtime.toISOString(), kind: "html" });
+              }
+            }
+          };
+          walk(this.root);
+          return out;
+        }
+        // A new HTML doc in a folder ('' = top level), from pasted HTML or an imported file
+        newHtmlDoc(parentRel, name, html = "") {
+          const clean = slugify(String(name || "").replace(/\.html?$/i, "")).replace(/^\.+/, "") || "Untitled doc";
+          const dir = this.resolveAny(parentRel || "");
+          let full = path.join(dir, `${clean}.html`);
+          for (let i = 2; fs2.existsSync(full); i++) full = path.join(dir, `${clean} (${i}).html`);
+          if (!full.startsWith(this.root + path.sep)) throw new Error("That path is outside the notebook.");
+          fs2.mkdirSync(path.dirname(full), { recursive: true });
+          const body = String(html || "").trim() || `<h1>${clean.replace(/[<>&]/g, "")}</h1>
+<p></p>`;
+          this._put(full, body.endsWith("\n") ? body : body + "\n");
+          return this.rel(full);
+        }
         search(query, limit = 30) {
           const q = String(query || "").toLowerCase().trim();
           if (!q) return [];
           const hits = [];
-          for (const page of this.tree()) {
-            const text = fs2.readFileSync(this.resolve(page.path), "utf8");
+          for (const page of [...this.tree(), ...this.htmlDocs()]) {
+            let text = fs2.readFileSync(this.resolve(page.path), "utf8");
+            if (page.kind === "html") text = htmlText(text);
             const lines = text.split("\n");
             if (page.path.toLowerCase().includes(q)) hits.push({ path: page.path, line: 0, text: "(page name matches)" });
             lines.forEach((l, i) => {
@@ -4396,6 +4430,8 @@ ${goal || "_Not set yet._"}
                 nodes.push({ type: "dir", name: e.name, path: this.rel(full), children: walk(full) });
               } else if (e.name.endsWith(".md")) {
                 nodes.push({ type: "file", name: e.name.replace(/\.md$/, ""), path: this.rel(full), modified: fs2.statSync(full).mtime.toISOString() });
+              } else if (/\.html?$/i.test(e.name)) {
+                nodes.push({ type: "file", kind: "html", name: e.name.replace(/\.html?$/i, ""), path: this.rel(full), modified: fs2.statSync(full).mtime.toISOString() });
               }
             }
             return nodes;
@@ -4445,12 +4481,13 @@ ${goal || "_Not set yet._"}
           const src = this.resolveAny(rel);
           const isFile = fs2.statSync(src).isFile();
           const clean = slugify(newName).replace(/^\.+/, "");
-          const dest = path.join(path.dirname(src), isFile ? `${clean.replace(/\.md$/i, "")}.md` : clean);
+          const ext = isFile ? /\.html?$/i.test(src) ? path.extname(src) : ".md" : "";
+          const dest = path.join(path.dirname(src), isFile ? `${clean.replace(/\.(md|html?)$/i, "")}${ext}` : clean);
           if (dest === src) return rel;
           if (fs2.existsSync(dest)) throw new Error(`"${clean}" already exists.`);
           fs2.renameSync(src, dest);
           const newRel = this.rel(dest);
-          if (isFile) {
+          if (isFile && ext === ".md") {
             const oldName = path.basename(src, ".md");
             const tasks = this.loadTasks();
             let touched = false;
@@ -4833,7 +4870,7 @@ ${groups[n].map(fmt).join("\n")}
         if (t.area && t.project) return `${t.area} / ${t.project}`;
         return t.area || t.project || "General";
       }
-      module.exports = { taskGroup, missingFields, validDate, normPriority, PRIORITIES, STATUSES, isClosed, Notebook, localDate, localTime, slugify };
+      module.exports = { htmlText, taskGroup, missingFields, validDate, normPriority, PRIORITIES, STATUSES, isClosed, Notebook, localDate, localTime, slugify };
     }
   });
 
@@ -36336,7 +36373,7 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
       init_buffer_inject();
       var Anthropic = require_sdk();
       var { chatOpenAI, PROVIDERS } = require_providers();
-      var { localDate, localTime, missingFields } = require_notebook();
+      var { localDate, localTime, missingFields, htmlText } = require_notebook();
       var fs2 = require_vfs();
       var WRITE_TOOLS = /* @__PURE__ */ new Set(["capture_note", "write_page", "append_to_page", "add_task", "update_task", "delete_task", "create_project", "log_project", "move_tasks", "create_folder", "remove_project"]);
       var Planner = require_planner();
@@ -36367,15 +36404,15 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
         },
         {
           name: "read_page",
-          description: "Read a notebook page. Paths look like 'Daily/2026-10-28.md', 'Projects/Website.md', 'Notes/Ideas.md', 'Inbox.md'.",
-          input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }
+          description: "Read a notebook page. Paths look like 'Daily/2026-10-28.md', 'Projects/Website.md', 'Notes/Ideas.md', 'Inbox.md'. HTML docs end in .html: you get their readable text; set raw to get the HTML itself (only when you'll edit it).",
+          input_schema: { type: "object", properties: { path: { type: "string" }, raw: { type: "boolean" } }, required: ["path"] }
         },
         {
           name: "write_page",
-          description: "Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it.",
+          description: 'Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it. A path ending in .html makes an HTML doc (documentation the user keeps as a web page): write one complete, self-contained HTML file (inline <style>, no external scripts or fonts), clear headings, tables for inventories and settings, code blocks for commands. Put docs in a "Docs" folder inside the right Project folder unless the user says where.',
           input_schema: {
             type: "object",
-            properties: { path: { type: "string" }, content: { type: "string", description: "Full markdown content." } },
+            properties: { path: { type: "string" }, content: { type: "string", description: "Full markdown content (or full HTML for a .html doc)." } },
             required: ["path", "content"]
           }
         },
@@ -36917,9 +36954,12 @@ Two-way saving: every change you make to the notebook or tasks is shown to the u
               return { saved_to: p };
             }
             case "list_pages":
-              return nb.tree();
-            case "read_page":
-              return { path: input.path, content: nb.read(input.path) };
+              return [...nb.tree(), ...nb.htmlDocs ? nb.htmlDocs() : []];
+            case "read_page": {
+              const raw = nb.read(input.path);
+              if (/\.html?$/i.test(input.path) && !input.raw) return { path: input.path, kind: "html doc", text: htmlText(raw).slice(0, 2e4) };
+              return { path: input.path, content: raw };
+            }
             case "write_page":
               return { saved_to: nb.write(input.path, input.content) };
             case "append_to_page":
@@ -36983,11 +37023,12 @@ ${line}` : line;
                 return words.reduce((a, w) => a + (l.includes(w) ? 1 : 0), 0);
               };
               const pages = [];
-              for (const pg of nb.tree()) {
+              for (const pg of [...nb.tree(), ...nb.htmlDocs ? nb.htmlDocs() : []]) {
                 if (pg.path === "Tasks.md") continue;
                 let text = "";
                 try {
                   text = nb.read(pg.path);
+                  if (pg.kind === "html") text = htmlText(text);
                 } catch {
                   continue;
                 }
@@ -38521,7 +38562,7 @@ Content-Type: application/octet-stream\r
         "Windows still couldn't open a browser. Use Copy link instead:": "Windows tetap tidak bisa membuka browser. Pakai Salin tautan saja:",
         "Copied \u2713": "Tersalin \u2713",
         Copied: "Tersalin",
-        "Couldn't copy": "Gagal menyalin",
+        "Couldn't copy": "Tidak bisa menyalin",
         "Your browser is opening. Pick your Google account there, then come back here.": "Browser-mu sedang dibuka. Pilih akun Google-mu di sana, lalu kembali ke sini.",
         "Welcome back! Your notes, tasks and settings are synced from your Google Drive.": "Selamat datang kembali! Catatan, tugas, dan pengaturanmu sudah disinkronkan dari Google Drive.",
         "Welcome back, {0}! Your notes, tasks and settings are synced from your Google Drive.": "Selamat datang kembali, {0}! Catatan, tugas, dan pengaturanmu sudah disinkronkan dari Google Drive.",
@@ -39683,7 +39724,21 @@ Content-Type: application/octet-stream\r
         "Bug fix": "Perbaikan bug",
         Features: "Fitur",
         "Bug fixes": "Perbaikan bug",
-        "Nothing here yet.": "Belum ada apa-apa."
+        "Nothing here yet.": "Belum ada apa-apa.",
+        "Edit HTML": "Edit HTML",
+        "\u{1F3A8} Scribble look": "\u{1F3A8} Tampilan Scribble",
+        "Copy HTML": "Salin HTML",
+        "HTML copied": "HTML disalin",
+        "Showing it in Scribble's look. Click for the original.": "Ditampilkan dengan tampilan Scribble. Klik untuk tampilan aslinya.",
+        "Match Scribble's font and colors": "Samakan font dan warna dengan Scribble",
+        "Only .html files can be imported here.": "Hanya file .html yang bisa diimpor di sini.",
+        "Imported 1 HTML doc": "1 dokumen HTML diimpor",
+        "Imported {0} HTML docs": "{0} dokumen HTML diimpor",
+        "New HTML doc here (paste HTML)": "Dokumen HTML baru di sini (tempel HTML)",
+        "Import .html files here": "Impor file .html ke sini",
+        "Doc name": "Nama dokumen",
+        "Paste your HTML here, then Save.": "Tempel HTML-mu di sini, lalu Simpan.",
+        "HTML doc": "Dokumen HTML"
       };
     }
   });
@@ -39958,7 +40013,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.30.4",
+        version: "1.31.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40032,6 +40087,36 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.31.0",
+          date: "2026-12-02",
+          en: [
+            {
+              title: "Added",
+              items: [
+                "**HTML docs in your notebook.** Keep documentation as web pages inside Scribble, next to your notes: they show exactly as they would on a website (tables, styles, tabs and scripts work), in a sealed frame that can't reach the rest of the app or your data. They sync through Google Drive like every page.",
+                "New HTML doc (paste your HTML) and Import .html files, from the buttons on any folder in the notebook, or drop .html files on a folder.",
+                "**\u{1F3A8} Scribble look**: one tap shows a doc in Scribble's font and colors (light or dark like the app), so docs from different sources look consistent. Tap again for the original. The choice is saved with the doc.",
+                "Edit HTML shows the source with a live preview; Copy HTML copies it for pasting elsewhere.",
+                `Your buddy reads HTML docs (answers from them and links to them), finds them in search, and can write new ones: "make a doc for the Loki setup" makes a clean HTML doc in the project's Docs folder, after you OK it.`
+              ],
+              kind: "feature"
+            }
+          ],
+          id: [
+            {
+              title: "Baru",
+              items: [
+                "**Dokumen HTML di notebook-mu.** Simpan dokumentasi sebagai halaman web di dalam Scribble, di samping catatanmu: tampil persis seperti di situs web (tabel, gaya, tab, dan script berfungsi), di dalam bingkai tertutup yang tidak bisa menjangkau bagian lain aplikasi atau datamu. Tersinkron lewat Google Drive seperti halaman lainnya.",
+                "Dokumen HTML baru (tempel HTML-mu) dan Impor file .html, dari tombol di setiap folder notebook, atau seret file .html ke sebuah folder.",
+                "**\u{1F3A8} Tampilan Scribble**: sekali ketuk, dokumen tampil dengan font dan warna Scribble (terang atau gelap mengikuti aplikasi), jadi dokumen dari berbagai sumber terlihat seragam. Ketuk lagi untuk tampilan aslinya. Pilihan ini tersimpan bersama dokumennya.",
+                "Edit HTML menampilkan kode sumber dengan pratinjau langsung; Salin HTML menyalinnya untuk ditempel di tempat lain.",
+                'Buddy membaca dokumen HTML (menjawab dari isinya dan menautkannya), menemukannya lewat pencarian, dan bisa menulis yang baru: "buatkan doc untuk setup Loki" membuat dokumen HTML yang rapi di folder Docs proyeknya, setelah kamu setujui.'
+              ],
+              kind: "feature"
+            }
+          ]
+        },
         {
           v: "1.30.4",
           date: "2026-11-25",
@@ -40594,19 +40679,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 "**Your own wallet picture**: Money \u2192 Wallets \u2192 Edit \u2192 Set picture. Use any image you like (for example the logo saved from your bank's site); it's kept small with your data and syncs to your devices."
               ],
               kind: "feature"
-            }
-          ]
-        },
-        {
-          v: "1.22.3",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Fixed",
-              items: [
-                "**No more silent replies**: after reading a lot (like the weekly report going through your daily pages), some AI models sent back an empty answer and the chat just stopped. Your buddy now asks the model once more for the answer, and if it still comes back empty it tells you so and what to try."
-              ],
-              kind: "fix"
             }
           ]
         }
@@ -42777,6 +42849,7 @@ ${brief}` }, ...blocks];
       ipcMain.handle("nb:rename", nbOp((rel, name) => notebook.rename(rel, name)));
       ipcMain.handle("nb:mkdir", nbOp((parent, name) => notebook.mkdir(parent, name)));
       ipcMain.handle("nb:newPage", nbOp((parent, name) => notebook.newPage(parent, name)));
+      ipcMain.handle("nb:newHtml", nbOp((parent, name, html) => notebook.newHtmlDoc(parent, name, html)));
       ipcMain.handle("nb:trash", nbOp(async (rel) => {
         if (["Tasks.md", "Inbox.md", "Daily", "Projects", "Notes", ""].includes(rel)) throw new Error("That one stays.");
         await shell.trashItem(notebook.resolveAny(rel));
@@ -44315,6 +44388,7 @@ It starts ${left > 0 ? `in ${left} minutes` : "now"}.`,
         rename: (rel, name) => ipcRenderer.invoke("nb:rename", rel, name),
         mkdir: (parent, name) => ipcRenderer.invoke("nb:mkdir", parent, name),
         newPage: (parent, name) => ipcRenderer.invoke("nb:newPage", parent, name),
+        newHtmlDoc: (parent, name, html) => ipcRenderer.invoke("nb:newHtml", parent, name, html),
         trash: (rel) => ipcRenderer.invoke("nb:trash", rel),
         destinations: () => ipcRenderer.invoke("nb:destinations"),
         moveTask: (id, where) => ipcRenderer.invoke("tasks:move", id, where),

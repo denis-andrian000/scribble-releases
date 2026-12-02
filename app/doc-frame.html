@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Shows one HTML doc from the notebook. Loaded in a sandboxed iframe (no same-origin), so the doc's own
+     styles and scripts run as they would on a web page but can't reach Scribble, its storage or the user's data. -->
+<meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'">
+</head><body>
+<script>
+window.addEventListener('message', function (e) {
+  var d = e.data || {};
+  if (d.type !== 'scribble-doc') return;
+  // the doc, then (when asked) Scribble's look on top, then a small helper: height for the page view, links open outside
+  var helper = '<script>(function(){'
+    + 'function h(){var b=document.body,d=document.documentElement;parent.postMessage({type:"scribble-doc-height",h:Math.max(b?b.scrollHeight:0,d.scrollHeight)},"*");}'
+    + 'try{new ResizeObserver(h).observe(document.documentElement);}catch(x){}'
+    + 'window.addEventListener("load",h);setTimeout(h,50);setTimeout(h,600);'
+    + 'document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest?ev.target.closest("a[href]"):null;if(!a)return;var u=a.getAttribute("href");'
+    + 'if(/^(https?:|mailto:)/i.test(u)){ev.preventDefault();parent.postMessage({type:"scribble-doc-link",url:a.href},"*");}},true);'
+    + '})();<\/script>';
+  var theme = d.theme ? '<style id="scribble-look">' + d.theme + '</style>' : '';
+  document.open();
+  document.write(String(d.html || '') + theme + helper);
+  document.close();
+});
+parent.postMessage({ type: 'scribble-doc-ready' }, '*');
+</script>
+</body></html>

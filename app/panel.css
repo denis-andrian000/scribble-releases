@@ -1158,3 +1158,17 @@ body.wide .mn-table th, body.wide .mn-table td { padding: 9px 12px; }
 .news-tag.k-improved { background: color-mix(in srgb, #3F6FD8 14%, var(--bg)); color: #2C4FA0; }
 .news-tag.k-fix { background: color-mix(in srgb, #E0703A 16%, var(--bg)); color: #A84A1C; }
 .news-tag.k-removed { background: color-mix(in srgb, #888 18%, var(--bg)); color: #555; }
+/* HTML docs */
+.ticon.doc svg { stroke: var(--blue); }
+.tdoc { margin-left: 6px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em; color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, transparent); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
+#nb-content.html-doc, #nb-preview.html-doc { padding: 0; }
+.doc-frame { display: block; width: 100%; min-height: 240px; height: 480px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.nb-look.on { font-weight: 700; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 6px; padding: 0 6px; }
+#nb-editor.html-src #nb-text { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+/* HTML docs */
+.ticon.doc svg { stroke: var(--blue); }
+.tdoc { margin-left: 6px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em; color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, transparent); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
+#nb-content.html-doc, #nb-preview.html-doc { padding: 0; }
+.doc-frame { display: block; width: 100%; min-height: 240px; height: 480px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.nb-look.on { font-weight: 700; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 6px; padding: 0 6px; }
+#nb-editor.html-src #nb-text { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }

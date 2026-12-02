@@ -1231,6 +1231,9 @@ const ICON = {
   plusFolder: '<svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z M8 6.5v4.5 M5.8 8.8h4.4"/></svg>',
   rename: '<svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>',
   trash: '<svg viewBox="0 0 16 16"><path d="M3 4.5h10 M6.5 4.5V3h3v1.5 M4.5 4.5l.7 9h5.6l.7-9"/></svg>',
+  doc: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M2.2 8h11.6 M8 2.2c1.8 1.7 2.6 3.6 2.6 5.8S9.8 12.1 8 13.8C6.2 12.1 5.4 10.2 5.4 8S6.2 3.9 8 2.2"/></svg>',
+  plusDoc: '<svg viewBox="0 0 16 16"><circle cx="7" cy="8" r="5"/><path d="M2 8h10 M7 3c1.5 1.4 2.2 3 2.2 5S8.5 11.6 7 13 M13.5 2v4 M11.5 4h4"/></svg>',
+  importDoc: '<svg viewBox="0 0 16 16"><path d="M8 2v8 M5 7l3 3 3-3 M3 11.5V14h10v-2.5"/></svg>',
 };
 
 function iconBtn(icon, title, fn) {
@@ -1271,6 +1274,8 @@ function renderNode(node, depth, parent) {
     const acts = el('span', 'tacts');
     acts.append(iconBtn('plusPage', 'New page here', () => inlineCreate(node, wrap, depth, 'page')));
     acts.append(iconBtn('plusFolder', 'New folder here', () => inlineCreate(node, wrap, depth, 'folder')));
+    acts.append(iconBtn('plusDoc', 'New HTML doc here (paste HTML)', () => inlineCreate(node, wrap, depth, 'doc')));
+    acts.append(iconBtn('importDoc', 'Import .html files here', () => importHtmlDocs(node.path)));
     if (!fixed) {
       acts.append(iconBtn('rename', 'Rename', () => inlineRename(row, node)));
       acts.append(iconBtn('trash', 'Move to Recycle Bin', () => trashItem(node)));
@@ -1297,8 +1302,9 @@ function renderNode(node, depth, parent) {
     wrap.append(row, kids);
   } else {
     const spacer = el('span', 'caret blank');
-    const icon = el('span', 'ticon pg', node.path === 'Inbox.md' ? '📥' : node.path === 'Tasks.md' ? '✅' : ICON.page);
+    const icon = el('span', `ticon pg${node.kind === 'html' ? ' doc' : ''}`, node.path === 'Inbox.md' ? '📥' : node.path === 'Tasks.md' ? '✅' : node.kind === 'html' ? ICON.doc : ICON.page);
     const name = el('span', 'tname'); name.textContent = prettyName(node);
+    if (node.kind === 'html') name.append(el('span', 'tdoc', 'HTML'));
     const when = el('span', 'when'); when.textContent = ago(node.modified);
     const acts = el('span', 'tacts');
     if (!fixed) {
@@ -1328,6 +1334,7 @@ function renderNode(node, depth, parent) {
 function makeDropTarget(elm, destPath, onHover) {
   let timer = null;
   elm.addEventListener('dragover', (e) => {
+    if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; elm.classList.add('drop'); return; }
     if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -1338,6 +1345,7 @@ function makeDropTarget(elm, destPath, onHover) {
   elm.addEventListener('drop', async (e) => {
     e.preventDefault(); e.stopPropagation();
     elm.classList.remove('drop'); clearTimeout(timer); timer = null;
+    if (e.dataTransfer.files && e.dataTransfer.files.length && !e.dataTransfer.types.includes(DRAG_TYPE)) return importHtmlFiles(destPath, e.dataTransfer.files);
     let data; try { data = JSON.parse(e.dataTransfer.getData(DRAG_TYPE)); } catch { return; }
     if (data.kind !== 'nb') return;
     const currentParent = data.path.includes('/') ? data.path.slice(0, data.path.lastIndexOf('/')) : '';
@@ -1382,17 +1390,17 @@ function inlineCreate(parentNode, wrap, depth, kind) {
   if (kids && kids.hidden) wrap.querySelector(':scope > .trow').click();
   const row = el('div', `trow ${kind === 'folder' ? 'dir' : 'file'} creating`);
   row.style.paddingLeft = `${8 + (depth + 1) * 16}px`;
-  row.append(el('span', 'caret blank'), el('span', 'ticon', kind === 'folder' ? ICON.folder : ICON.page));
+  row.append(el('span', 'caret blank'), el('span', 'ticon', kind === 'folder' ? ICON.folder : kind === 'doc' ? ICON.doc : ICON.page));
   const inp = inlineInput('', async (v) => {
     row.remove();
     if (!v) return;
     const parent = parentNode ? parentNode.path : '';
-    const r = kind === 'folder' ? await S.mkdir(parent, v) : await S.newPage(parent, v);
+    const r = kind === 'folder' ? await S.mkdir(parent, v) : kind === 'doc' ? await S.newHtmlDoc(parent, v, '') : await S.newPage(parent, v);
     if (!r.ok) return toast(r.error);
-    if (kind === 'page') { openPath = null; await loadTree(); openPage(r.result); setEditing(true); }
+    if (kind === 'page' || kind === 'doc') { openPath = null; await loadTree(); await openPage(r.result); setEditing(true); if (kind === 'doc') { $('#nb-text').select(); toast(I18n.t('Paste your HTML here, then Save.')); } }
     else loadTree();
   });
-  inp.placeholder = kind === 'folder' ? 'Folder name' : 'Page name';
+  inp.placeholder = kind === 'folder' ? 'Folder name' : kind === 'doc' ? 'Doc name' : 'Page name';
   row.append(inp);
   (kids || $('#nb-tree')).prepend(row);
   inp.focus();
@@ -1415,7 +1423,58 @@ let openSource = '';
 let openMtime = null;
 let pendingJump = null;           // { line, query } from a search result
 
+// ---- HTML docs: shown as is, in a sandboxed frame (doc-frame.html) that can't reach Scribble ----
+const isHtmlDoc = (p) => /\.html?$/i.test(p || '');
+const THEME_MARK = /<!--\s*scribble:theme\s*-->\s*/i;
+// Scribble's look for a doc: our font, colors, headings, tables, links and code, light or dark like the app.
+// Small colored labels (spans) keep their own colors, so status pills still mean something.
+function scribbleLookCss() {
+  const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const font = getComputedStyle(document.body).fontFamily;
+  return `:root{color-scheme:${v('color-scheme') || 'light'}}
+html,body{background:${v('--bg')}!important;color:${v('--ink')}!important;font-family:${font}!important;font-size:14px!important;line-height:1.6!important}
+body{max-width:none!important;margin:0!important;padding:18px 22px!important}
+body *:not(code):not(pre):not(kbd):not(samp):not(svg *):not(i[class*="fa"]){font-family:inherit!important}
+code,pre,kbd,samp{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace!important;background:${v('--bg-2')}!important;color:${v('--ink')}!important;border-radius:6px!important}
+code{padding:1px 5px!important}pre{padding:10px 12px!important;border:1px solid ${v('--line')}!important;overflow:auto!important}pre code{padding:0!important;background:none!important}
+h1,h2,h3,h4,h5,h6{color:${v('--ink')}!important;font-weight:700!important;letter-spacing:-.01em!important;border-color:${v('--line')}!important;background:none!important}
+h1{font-size:1.6em!important}h2{font-size:1.25em!important;border-bottom:1px solid ${v('--line')}!important;padding-bottom:4px!important}h3{font-size:1.1em!important}
+p,li,dd,dt,blockquote,figcaption,label,small,strong,em,b,i,td,th,caption{color:inherit!important}
+div,section,article,main,header,footer,nav,aside,table,tbody,thead,tr,td,ul,ol,li,dl,blockquote,figure,details,summary{background-color:transparent!important;color:inherit!important;border-color:${v('--line')}!important;box-shadow:none!important}
+table{border-collapse:collapse!important;width:100%!important}
+th{background:${v('--bg-2')}!important;color:${v('--ink')}!important;font-weight:700!important;text-align:left!important}
+th,td{border:1px solid ${v('--line')}!important;padding:6px 9px!important}
+a{color:${v('--blue')}!important}
+hr{border:0!important;border-top:1px solid ${v('--line')}!important}
+blockquote{border-left:3px solid ${v('--accent')}!important;margin-left:0!important;padding-left:12px!important;color:${v('--ink-2')}!important}
+button,input,select,textarea{font-family:inherit!important;border-radius:8px!important}
+button{background:${v('--accent')}!important;color:${v('--accent-ink')}!important;border:0!important;padding:5px 12px!important}
+img{max-width:100%!important;height:auto}`;
+}
+const docFrames = new Map();     // frame window → { frame, html, theme }
+window.addEventListener('message', (e) => {
+  const d = e.data || {};
+  const rec = docFrames.get(e.source);
+  if (!rec) return;
+  if (d.type === 'scribble-doc-ready') rec.frame.contentWindow.postMessage({ type: 'scribble-doc', html: rec.html, theme: rec.theme }, '*');
+  else if (d.type === 'scribble-doc-height') rec.frame.style.height = `${Math.max(240, Math.min(Number(d.h) || 0, 40000)) + 4}px`;
+  else if (d.type === 'scribble-doc-link' && /^(https?:|mailto:)/i.test(String(d.url))) (S.openExternal ? S.openExternal(d.url) : window.open(d.url, '_blank', 'noopener'));
+});
+function paintHtmlDoc(target, src) {
+  for (const [w, rec] of docFrames) if (!document.contains(rec.frame) || target.contains(rec.frame)) docFrames.delete(w);
+  target.innerHTML = '';
+  target.classList.add('html-doc');
+  const f = document.createElement('iframe');
+  f.className = 'doc-frame';
+  f.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms');
+  f.setAttribute('title', 'HTML doc');
+  target.append(f);
+  f.src = 'doc-frame.html';
+  docFrames.set(f.contentWindow, { frame: f, html: String(src || '').replace(THEME_MARK, ''), theme: THEME_MARK.test(src || '') ? scribbleLookCss() : '' });
+}
 function paintPage(target, src, pagePath) {
+  if (isHtmlDoc(pagePath)) return paintHtmlDoc(target, src);
+  target.classList.remove('html-doc');
   target.innerHTML = renderMarkdown(src, { interactive: true });
   // local images (e.g. clipboard screenshots) come through the main process
   target.querySelectorAll('img.md-img').forEach(async (img) => {
@@ -1444,8 +1503,11 @@ async function openPage(p, quiet) {
     if (m && openMtime && Math.abs(m - openMtime) > 1) $('#nb-changed').hidden = false;
   }
   openPath = p;
-  $('#nb-path').textContent = p.replace(/\.md$/, '');
+  $('#nb-path').textContent = p.replace(/\.(md|html?)$/i, '');
   $('#nb-edit').hidden = p === 'Tasks.md' || editing;
+  $('#nb-edit').textContent = isHtmlDoc(p) ? I18n.t('Edit HTML') : I18n.t('Edit');
+  for (const id of ['#nb-look', '#nb-copyhtml']) $(id).hidden = !isHtmlDoc(p) || editing;
+  if (isHtmlDoc(p)) { const on = THEME_MARK.test(openSource); $('#nb-look').classList.toggle('on', on); $('#nb-look').title = on ? I18n.t('Showing it in Scribble\'s look. Click for the original.') : I18n.t('Match Scribble\'s font and colors'); }
   $('#nb-list').hidden = true;
   $('#nb-page').hidden = false;
   $$('#nb-tree .trow.file').forEach((r) => r.classList.toggle('current', r.dataset.path === p));
@@ -1483,12 +1545,14 @@ $('#nb-content').addEventListener('change', async (e) => {
 let previewTimer = null;
 function updatePreview() {
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => paintPage($('#nb-preview'), $('#nb-text').value, openPath), 90);
+  previewTimer = setTimeout(() => paintPage($('#nb-preview'), $('#nb-text').value, openPath), isHtmlDoc(openPath) ? 700 : 90);
 }
 function setEditing(on) {
   $('#nb-editor').hidden = !on;
   $('#nb-content').hidden = on;
   $('#nb-edit').hidden = on || openPath === 'Tasks.md';
+  for (const id of ['#nb-look', '#nb-copyhtml']) $(id).hidden = on || !isHtmlDoc(openPath);
+  $('#nb-editor').classList.toggle('html-src', isHtmlDoc(openPath));
   if (on) {
     $('#nb-text').value = openSource;
     updatePreview();
@@ -1512,6 +1576,38 @@ $('#nb-toggle-preview').addEventListener('click', () => {
 });
 $('#nb-back').addEventListener('click', () => { openPath = null; setEditing(false); loadTree(); });
 $('#nb-edit').addEventListener('click', () => setEditing(true));
+// an HTML doc in Scribble's look (or back to its own): a marker comment at the top of the file, so it syncs
+$('#nb-look').addEventListener('click', async () => {
+  if (!openPath || !isHtmlDoc(openPath)) return;
+  const on = THEME_MARK.test(openSource);
+  const next = on ? openSource.replace(THEME_MARK, '') : `<!-- scribble:theme -->\n${openSource}`;
+  const r = await S.write(openPath, next, openMtime);
+  if (r && r.conflict) toast(I18n.t('This page changed elsewhere. Your change was saved as a conflict copy.'));
+  openPage((r && r.conflict) || openPath);
+});
+$('#nb-copyhtml').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(openSource.replace(THEME_MARK, '')); toast(I18n.t('HTML copied')); } catch { toast(I18n.t('Couldn\'t copy')); }
+});
+// import .html files into a folder (button on the folder, or drop the files on it)
+async function importHtmlFiles(parent, files) {
+  const list = [...(files || [])].filter((f) => /\.html?$/i.test(f.name));
+  if (!list.length) return toast(I18n.t('Only .html files can be imported here.'));
+  let last = null, n = 0;
+  for (const f of list) {
+    const r = await S.newHtmlDoc(parent, f.name, await f.text());
+    if (r.ok) { last = r.result; n++; } else toast(r.error);
+  }
+  if (!n) return;
+  toast(n === 1 ? I18n.t('Imported 1 HTML doc') : I18n.t('Imported {0} HTML docs', n));
+  nbCollapsed.delete(parent); saveSet('nbCollapsed', nbCollapsed);
+  if (n === 1) { openPath = null; await loadTree(); openPage(last); } else loadTree();
+}
+function importHtmlDocs(parent) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.html,.htm,text/html'; inp.multiple = true;
+  inp.addEventListener('change', () => importHtmlFiles(parent, inp.files));
+  inp.click();
+}
 $('#nb-cancel').addEventListener('click', () => { setEditing(false); openPage(openPath); });
 $('#nb-save').addEventListener('click', async () => {
   const r = await S.write(openPath, $('#nb-text').value, openMtime);
