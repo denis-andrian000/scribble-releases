@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.32.0";
+globalThis.__SCRIBBLE_VERSION__ = "1.33.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -36375,7 +36375,7 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
       var { chatOpenAI, PROVIDERS } = require_providers();
       var { localDate, localTime, missingFields, htmlText } = require_notebook();
       var fs2 = require_vfs();
-      var WRITE_TOOLS = /* @__PURE__ */ new Set(["capture_note", "write_page", "append_to_page", "add_task", "update_task", "delete_task", "create_project", "log_project", "move_tasks", "create_folder", "remove_project"]);
+      var WRITE_TOOLS = /* @__PURE__ */ new Set(["capture_note", "write_page", "save_doc", "append_to_page", "add_task", "update_task", "delete_task", "create_project", "log_project", "move_tasks", "create_folder", "remove_project"]);
       var Planner = require_planner();
       var { rp } = require_money();
       var STOP = new Set("the and for what did does was were with that this from how much when where who which have has you your are not can about into last yang dan untuk apa ini itu dari ada kapan berapa siapa dengan atau juga sudah udah aku kamu saya di ke pada bulan".split(" "));
@@ -36409,11 +36409,27 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
         },
         {
           name: "write_page",
-          description: 'Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it. A path ending in .html makes an HTML doc (documentation the user keeps as a web page): write one complete, self-contained HTML file (inline <style>, no external scripts or fonts), clear headings, tables for inventories and settings, code blocks for commands. HTML docs live in the Site tab: put them under "Site/Documentation/" (e.g. "Site/Documentation/Infra Docs/Database/PostgreSQL Standby.html"), in the folder that fits, unless the user says where. Only .html files go in Site.',
+          description: 'Create a page or replace its entire content. Read the page first if it exists, and keep everything the user wrote unless they asked to change it. A path ending in .html makes an HTML doc (documentation the user keeps as a web page): write one complete, self-contained HTML file (inline <style>, no external scripts or fonts), clear headings, tables for inventories and settings, code blocks for commands. HTML docs live in the Site tab, which mirrors the task tree: Site/<Section>/<Project>/<Sub project>/<Doc>.html (e.g. "Site/Penguin/Data & Databases/Database Replicator & Standby/PostgreSQL Standby.html"). Only .html files go in Site. For HTML the user gives you (attached or pasted), use save_doc instead.',
           input_schema: {
             type: "object",
             properties: { path: { type: "string" }, content: { type: "string", description: "Full markdown content (or full HTML for a .html doc)." } },
             required: ["path", "content"]
+          }
+        },
+        {
+          name: "save_doc",
+          description: `Save HTML documentation the user gave you for a task into the Site tab, in the folder that matches the task: Site/<Section>/<Project>/<Sub project>/. Use it whenever the user attaches a .html file or pastes HTML and it belongs to a task (the one they are working on or just finished, or one they name). Do not retype the HTML: point to it with source "attachment" (plus the file name) or "message" (HTML pasted in their latest message). Use source "html" only for a doc you wrote yourself. Name defaults to the doc's <title>, else the file name, else the task title; a doc with the same name in that folder is replaced (an update).`,
+          input_schema: {
+            type: "object",
+            properties: {
+              task_id: { type: "number", description: "The task the doc belongs to." },
+              project: { type: "string", description: "Sub project name, only when there is no task." },
+              source: { type: "string", enum: ["attachment", "message", "html"] },
+              attachment: { type: "string", description: "File name of the attached .html (source attachment)." },
+              html: { type: "string", description: "Full HTML, only for source html." },
+              name: { type: "string", description: "Doc name (optional)." }
+            },
+            required: ["source"]
           }
         },
         {
@@ -36827,8 +36843,10 @@ You own a notebook: a folder of markdown files the user can open in any editor.
 - Projects/<name>.md: default home for project pages (Status, Goal and a dated "## Log")
 - Notes/<topic>.md: longer-lived topic notes (ideas, how-tos, meeting notes)
 - Area folders the user creates (for example "Work/"). An area holds project pages, usually grouped in category sub-folders: <Area>/<Category>/<Project>.md. Use list_pages to see what exists. New work projects go in the best-fitting existing category; ask if none fits.
-- Site/: the user's documentation site (the "Site" tab), HTML docs only, e.g. Site/Documentation/Infra Docs/\u2026. It is not an area: never put tasks or project pages there.
+- Site/: the user's documentation site (the "Site" tab), HTML docs only, laid out like the task tree: Site/<Section>/<Project>/<Sub project>/<Doc>.html. It is not an area: never put tasks or project pages there.
 - Tasks.md: generated from the task tracker; change tasks only with the task tools
+
+Working on tasks: when the user says they're doing a task ("I'm doing X", "lagi ngerjain X"), set it in progress; when they say they're done ("I'm done", "udah beres"), set the task they were doing to done (both through update_task cards). If they attach or paste HTML documentation for that task (at any point, including with "I'm done"), save it with save_doc for that task in the same turn, so it lands in Site next to the task's Sub project.
 
 Task notes and checklists: when the user says something about one specific task (progress, a blocker, who said what, a decision), add it to that task with update_task add_note, not to the daily page. Small steps inside a task (one per department, per site, per person) go in its checklist; "HR sudah" / "IT done" ticks the matching item (checklist_done). When the last item is ticked, ask whether to mark the task Done instead of doing it. A step that needs its own dates is its own task, not a checklist item.
 
@@ -36963,6 +36981,14 @@ Two-way saving: every change you make to the notebook or tasks is shown to the u
             }
             case "write_page":
               return { saved_to: nb.write(input.path, input.content) };
+            case "save_doc": {
+              const plan = this.docPlan(input);
+              const rel = `${plan.folder.replace(/\/+$/, "")}/${plan.name}.html`;
+              if (!/^Site\//.test(rel) || /(^|\/)\.\.(\/|$)/.test(rel)) throw new Error("Docs go inside Site/.");
+              const replaced = nb.exists ? nb.exists(rel) : false;
+              nb.write(rel, plan.html.endsWith("\n") ? plan.html : plan.html + "\n");
+              return { saved_to: rel, replaced, link: `[${plan.name}](page:${encodeURI(rel)})` };
+            }
             case "append_to_page":
               return { saved_to: nb.append(input.path, input.content, { heading: input.heading }) };
             case "search_notes":
@@ -37424,6 +37450,51 @@ ${transcript}` }] }, () => {
         }
         // messages: Anthropic-format history, mutated in place.
         // onEvent({type:'tool', name, input}); approve(call) -> Promise<{decision:'approve', input?} | {decision:'skip'} | {decision:'reply', text}>
+        // What the user just sent: the chat keeps only a placeholder for files once read, so save_doc copies from here.
+        setInbound(text, files = []) {
+          this.inboundText = String(text || "");
+          this.inboundFiles = this.inboundFiles || /* @__PURE__ */ new Map();
+          for (const f of files) if (f && f.kind === "text" && f.name) this.inboundFiles.set(f.name, String(f.data || ""));
+          while (this.inboundFiles.size > 20) this.inboundFiles.delete(this.inboundFiles.keys().next().value);
+        }
+        // Where save_doc puts a doc and what it holds: { folder, name, html, task }
+        docPlan(input = {}) {
+          const nb = this.nb;
+          let html = "", fileName = "";
+          if (input.source === "attachment" || !input.source && input.attachment) {
+            const files = this.inboundFiles || /* @__PURE__ */ new Map();
+            const want = String(input.attachment || "").toLowerCase();
+            let hit = [...files].reverse().find(([n]) => n.toLowerCase() === want) || [...files].reverse().find(([n]) => want && n.toLowerCase().includes(want.replace(/\.html?$/, "")));
+            if (!hit) hit = [...files].reverse().find(([n]) => /\.html?$/i.test(n));
+            if (!hit) throw new Error("No attached .html file found in this chat. Ask the user to attach it again.");
+            [fileName, html] = hit;
+          } else if (input.source === "message") {
+            const t = this.inboundText || "";
+            const a = t.search(/<!doctype html|<html[\s>]/i);
+            const start = a >= 0 ? a : t.search(/<(h[1-6]|div|p|table|section|style|body|ul|pre)[\s>]/i);
+            if (start < 0) throw new Error("No HTML in the user's latest message. Ask them to paste or attach it.");
+            const endTag = t.toLowerCase().lastIndexOf("</html>");
+            html = endTag > start ? t.slice(start, endTag + 7) : t.slice(start, t.lastIndexOf(">") + 1);
+          } else html = String(input.html || "");
+          if (!html.trim()) throw new Error("The doc is empty.");
+          const task = input.task_id ? nb.loadTasks().find((t) => t.id === Number(input.task_id)) : null;
+          if (input.task_id && !task) throw new Error(`No task #${input.task_id}`);
+          const project = task && task.project || input.project || "";
+          const clean = (x) => String(x || "").replace(/[\\/:*?"<>|#]+/g, "-").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80);
+          let folder = input.folder ? String(input.folder) : "";
+          if (!folder) {
+            const place = project ? (nb.projectPlaces() || []).find((p) => p.name.toLowerCase() === project.toLowerCase()) : null;
+            const area = place && place.area || task && task.area || null;
+            const parts = ["Site", area || (project ? "Projects" : "Documentation")];
+            if (place && place.category) parts.push(place.category);
+            if (project) parts.push(project);
+            folder = parts.map(clean).filter(Boolean).join("/");
+          }
+          if (!/^Site(\/|$)/.test(folder)) folder = "Site/" + folder.replace(/^\/+/, "");
+          const title = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1];
+          const name = clean(input.name || title && title.trim() || fileName.replace(/\.html?$/i, "") || task && task.title || "Doc") || "Doc";
+          return { folder, name: name.replace(/\.html?$/i, ""), html, task };
+        }
         async run(messages, onEvent = () => {
         }, approve = null) {
           this._nudged = false;
@@ -37547,6 +37618,8 @@ The time now: ${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 5)}.`;
             return `Note on ${pg(input.page) || "today's page"}`;
           case "write_page":
             return `Rewrote ${pg(input.path)}`;
+          case "save_doc":
+            return `Saved doc ${input.name || ""}`.trim();
           case "append_to_page":
             return `Added to ${pg(input.path)}`;
           case "add_task":
@@ -39751,7 +39824,11 @@ Content-Type: application/octet-stream\r
         'No docs yet. Make a folder like "Documentation", then add HTML docs to it: + Doc to paste HTML, or Import for .html files.': 'Belum ada dokumen. Buat folder seperti "Documentation", lalu tambahkan dokumen HTML: + Dokumen untuk menempel HTML, atau Impor untuk file .html.',
         "Drop here to move to the top of Site": "Lepas di sini untuk memindahkan ke bagian atas Situs",
         "Empty: add or drop HTML docs here": "Kosong: tambahkan atau lepas dokumen HTML di sini",
-        "Tasks, notebook or site": "Tugas, buku catatan, atau situs"
+        "Tasks, notebook or site": "Tugas, buku catatan, atau situs",
+        "Save doc to Site": "Simpan dokumen ke Situs",
+        "Saved doc": "Dokumen disimpan",
+        "Saved in": "Disimpan di",
+        "replaces the doc with this name": "menggantikan dokumen dengan nama ini"
       };
     }
   });
@@ -40026,7 +40103,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.32.0",
+        version: "1.33.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40100,6 +40177,44 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.33.0",
+          date: "2026-12-02",
+          en: [
+            {
+              title: "Added",
+              items: [
+                `**Docs land next to their task.** Attach a .html file or paste HTML in the chat for a task you're doing or just finished ("I'm done, here's the doc") and your buddy saves it in the Site tab under the same Section \u203A Project \u203A Sub project as the task. The card shows the doc name and folder so you can change them; a doc with the same name there is updated.`
+              ],
+              kind: "feature"
+            },
+            {
+              title: "Changed",
+              items: [
+                "Site follows the Tasks layout (Section \u203A Project \u203A Sub project) instead of a separate Documentation folder.",
+                `The buddy follows your work flow: "I'm doing X" sets the task in progress, "I'm done" marks it done.`
+              ],
+              kind: "improved"
+            }
+          ],
+          id: [
+            {
+              title: "Baru",
+              items: [
+                '**Dokumen tersimpan di samping tugasnya.** Lampirkan file .html atau tempel HTML di obrolan untuk tugas yang sedang atau baru selesai kamu kerjakan ("udah beres, ini dokumennya") dan buddy menyimpannya di tab Situs, di bawah Section \u203A Project \u203A Sub project yang sama dengan tugasnya. Kartu konfirmasi menampilkan nama dan folder dokumen supaya bisa kamu ubah; dokumen dengan nama yang sama di folder itu akan diperbarui.'
+              ],
+              kind: "feature"
+            },
+            {
+              title: "Diubah",
+              items: [
+                "Situs mengikuti susunan Tugas (Section \u203A Project \u203A Sub project), bukan folder Documentation terpisah.",
+                'Buddy mengikuti alur kerjamu: "lagi ngerjain X" menandai tugas sedang dikerjakan, "udah beres" menandainya selesai.'
+              ],
+              kind: "improved"
+            }
+          ]
+        },
         {
           v: "1.32.0",
           date: "2026-12-02",
@@ -40717,21 +40832,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
               kind: "feature"
             }
           ]
-        },
-        {
-          v: "1.24.0",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Added",
-              items: [
-                `**Your buddy remembers you.** When you tell it something lasting (who you work with, how you like your reports, what you're working on), it keeps a short line and shows "\u{1F9E0} Remembered: \u2026" with Undo. Every new chat starts knowing it, so "bikinin laporan mingguan" already knows it's for Pak James, WhatsApp style. Say "lupakan soal itu" / "forget that" to remove something.`,
-                '**It looks back at past chats**: "waktu itu kita ngobrolin harga vendor berapa?" finds the earlier chat and links to it (tap to open).',
-                "**Settings \u2192 Buddy \u2192 Memory**: everything it knows, by section (About you, How you like things, People, Ongoing work), with the day it learned each line. Delete any line, add your own, or forget everything. Two switches: remember things from chats, and look back at past chats. It's the page Memory.md in your notebook, so it syncs and you can edit it there too. Passwords, PINs, card and ID numbers are never kept."
-              ],
-              kind: "feature"
-            }
-          ]
         }
       ];
     }
@@ -41247,6 +41347,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
         list_pages: "Looked through the notebook",
         read_page: "Read",
         write_page: "Wrote",
+        save_doc: "Saved doc",
         append_to_page: "Added to",
         search_notes: "Searched for",
         add_task: "Added task",
@@ -42082,6 +42183,7 @@ In one short line say what it is, then offer what to do with it as options (add 
         capture_note: "Save note",
         append_to_page: "Add to page",
         write_page: "Rewrite page",
+        save_doc: "Save doc to Site",
         add_task: "New task",
         update_task: "Update task",
         delete_task: "Delete task",
@@ -42107,6 +42209,16 @@ In one short line say what it is, then offer what to do with it as options (add 
           context,
           lists: notebook.destinations()
         };
+        if (call.name === "save_doc") {
+          try {
+            const plan = agent.docPlan(call.input);
+            card.input = { ...call.input, name: plan.name, folder: plan.folder };
+            if (plan.task) card.context = plan.task.title;
+            if (notebook.exists(`${plan.folder}/${plan.name}.html`)) card.context = (card.context ? card.context + " \xB7 " : "") + I18n.t("replaces the doc with this name");
+          } catch (e) {
+            return Promise.resolve({ decision: "bounce", text: `Error: ${e.message}` });
+          }
+        }
         if (call.name === "move_tasks") {
           const all = notebook.loadTasks();
           card.rows = (call.input.changes || []).map((c) => {
@@ -42387,6 +42499,10 @@ ${brief}` }, ...blocks];
         if (label) {
           chat.labels = chat.labels || {};
           chat.labels[before] = String(label).slice(0, 120);
+        }
+        try {
+          agent.setInbound(text, attachments);
+        } catch {
         }
         try {
           txSink = [];
