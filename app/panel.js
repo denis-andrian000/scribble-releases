@@ -1828,6 +1828,16 @@ async function loadTaskTree() {
     else areaOf('').loose.push(t);          // every task needs a sub project; the ones without wait in General
   }
 
+  // the buddy just showed one project or area: open the way down to it once (the user can fold it again)
+  if (taskFocus && !taskFocus.opened) {
+    taskFocus.opened = true;
+    const store = showDone ? doneOpen : taskCollapsed, open = (k) => (showDone ? store.add(k) : store.delete(k));
+    for (const [a, A] of areas) for (const p of A.projects.values()) {
+      if (!p.tasks.length && taskFocus.area && !taskFocus.project) continue;
+      open(`a:${a}`); if (p.category) open(`c:${a}/${p.category}`); open(`p:${a}/${p.name}`);
+    }
+    saveSet(showDone ? 'doneOpen' : 'taskCollapsed', store);
+  }
   const box = $('#task-list');
   box.innerHTML = '';
   if (!list.length && showDone) { box.append(el('div', 'none', 'Nothing finished yet.')); return; }
@@ -1889,7 +1899,7 @@ async function loadTaskTree() {
     }
     for (const t of sortT(A.loose)) node.kids.append(taskRow(t, 1));
     appendProjects(node.kids, projs.filter((p) => !p.category), area, 1, `${area}/`);
-    const cats = [...new Set([...projs.map((p) => p.category).filter(Boolean), ...(!showDone && area ? catDirs(area) : [])])].sort((a, b) => a.localeCompare(b));
+    const cats = [...new Set([...projs.map((p) => p.category).filter(Boolean), ...(!showDone && area && !taskFocus ? catDirs(area) : [])])].sort((a, b) => a.localeCompare(b));
     for (const cat of cats) {
       const cp = projs.filter((p) => p.category === cat);
       const n = cp.reduce((s, p) => s + p.tasks.length, 0);

@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.33.1";
+globalThis.__SCRIBBLE_VERSION__ = "1.33.2";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -40127,7 +40127,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.33.1",
+        version: "1.33.2",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40201,6 +40201,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.33.2",
+          date: "2026-12-03",
+          en: [
+            {
+              title: "Fixed",
+              items: [
+                `When the buddy showed one project in the task tree ("open this task in the window"), the tree stayed folded, so the task wasn't visible, and every other project folder was still listed, some as "Nothing here yet". Now only the path to that project is shown, opened down to its tasks.`
+              ],
+              kind: "fix"
+            }
+          ],
+          id: [
+            {
+              title: "Diperbaiki",
+              items: [
+                'Saat buddy menampilkan satu proyek di pohon tugas ("buka tugas ini di jendela"), pohonnya tetap terlipat sehingga tugasnya tidak terlihat, dan semua folder proyek lain tetap muncul, sebagian bertuliskan "Belum ada apa-apa". Sekarang hanya jalur ke proyek itu yang tampil, terbuka sampai ke tugasnya.'
+              ],
+              kind: "fix"
+            }
+          ]
+        },
         {
           v: "1.33.1",
           date: "2026-12-02",
@@ -40847,22 +40869,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 "Full-screen Scribble showed a blank page icon on the Windows taskbar instead of the Scribble icon."
               ],
               kind: "fix"
-            }
-          ]
-        },
-        {
-          v: "1.26.0",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Changed",
-              items: [
-                `**Settings \u2192 AI is simpler**: add a Claude, Gemini, Groq or OpenRouter key, and each key shows what your buddy uses it for (chatting, photos & PDFs, the mic and meetings, its voice) and whether it's free. "Chat with this" picks which key your buddy talks with. The model list and the usage numbers are gone: your buddy picks the right model itself.`,
-                "**Rotate between keys**: one switch. When a key is busy or its free use runs out, your buddy moves to another key you've added, starting with the most capable free model, and goes back when it's available again.",
-                "**The mic and meeting notes on Windows work with a free key**: speech becomes text through Groq (Whisper large-v3, the best at Bahasa Indonesia), then Gemini, then OpenRouter, whichever you have. Bahasa mixed with English stays as it was said, and names your buddy knows (people, projects) help it spell them right.",
-                "The buddy's voice uses the OpenRouter key from Settings \u2192 AI, so you don't have to add it twice."
-              ],
-              kind: "improved"
             }
           ]
         }
