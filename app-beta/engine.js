@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.33.2";
+globalThis.__SCRIBBLE_VERSION__ = "1.34.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -39852,7 +39852,9 @@ Content-Type: application/octet-stream\r
         "Saved doc": "Dokumen disimpan",
         "Saved in": "Disimpan di",
         "replaces the doc with this name": "menggantikan dokumen dengan nama ini",
-        Renamed: "Diganti namanya"
+        Renamed: "Diganti namanya",
+        "Hide amounts (blur)": "Sembunyikan nominal (blur)",
+        "Show amounts": "Tampilkan nominal"
       };
     }
   });
@@ -40127,7 +40129,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.33.2",
+        version: "1.34.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40201,6 +40203,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.34.0",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Added",
+              items: [
+                "**Blur button in Money.** The eye button next to Wallets blurs every amount on the Money screen: totals, wallet balances, bills, goals, budgets, the records table and the Wallets and Categories lists. Hover an amount to peek at it. It stays on until you turn it off, even after a restart."
+              ],
+              kind: "feature"
+            }
+          ],
+          id: [
+            {
+              title: "Baru",
+              items: [
+                "**Tombol blur di Uang.** Tombol mata di samping Dompet mengaburkan semua nominal di layar Uang: total, saldo dompet, tagihan, target, anggaran, tabel catatan, serta daftar Dompet dan Kategori. Arahkan kursor ke nominal untuk mengintip. Tetap aktif sampai kamu matikan, juga setelah aplikasi dibuka ulang."
+              ],
+              kind: "feature"
+            }
+          ]
+        },
         {
           v: "1.33.2",
           date: "2026-12-03",
@@ -40854,19 +40878,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
               title: "Fixed",
               items: [
                 "The Windows taskbar button of full-screen Scribble is now tied to the Scribble app icon directly, for PCs that still showed a blank page."
-              ],
-              kind: "fix"
-            }
-          ]
-        },
-        {
-          v: "1.26.1",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Fixed",
-              items: [
-                "Full-screen Scribble showed a blank page icon on the Windows taskbar instead of the Scribble icon."
               ],
               kind: "fix"
             }

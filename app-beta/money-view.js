@@ -550,6 +550,17 @@
     });
   }
 
+  // blur every amount on screen (someone looking over your shoulder); remembered on this device
+  const blurBtn = $('#mn-blur'), view = $('#view-money');
+  const setBlur = (on) => {
+    view.classList.toggle('mn-private', on);
+    blurBtn.setAttribute('aria-pressed', String(on));
+    blurBtn.title = t(on ? 'Show amounts' : 'Hide amounts (blur)');
+    try { localStorage.setItem('moneyBlur', on ? '1' : ''); } catch {}
+  };
+  let blurOn = false; try { blurOn = localStorage.getItem('moneyBlur') === '1'; } catch {}
+  setBlur(blurOn);
+  blurBtn.addEventListener('click', () => setBlur(!view.classList.contains('mn-private')));
   $('#mn-wallets-btn').addEventListener('click', () => openWallets());
   $('#mn-cats-btn').addEventListener('click', () => openCategories());
   $('#mn-add').addEventListener('click', openAdd);

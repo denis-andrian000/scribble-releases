@@ -1172,3 +1172,16 @@ body.wide .mn-table th, body.wide .mn-table td { padding: 9px 12px; }
 .doc-frame { display: block; width: 100%; min-height: 240px; height: 480px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .nb-look.on { font-weight: 700; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 6px; padding: 0 6px; }
 #nb-editor.html-src #nb-text { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+
+/* Money: blur the amounts (eye button). Hover one to peek at it. */
+.mn-blur-btn .eye-shut { display: none; }
+#view-money.mn-private .mn-blur-btn .eye-open { display: none; }
+#view-money.mn-private .mn-blur-btn .eye-shut { display: inline; }
+#view-money.mn-private .mn-blur-btn { color: var(--accent, inherit); }
+#view-money.mn-private :is(#mn-totals b, #mn-totals small, .mn-wallet > span:last-child, #mn-plans b, #mn-plans .mn-goal small, #mn-donut text + text,
+  .mn-bud-top span:last-child, #mn-pivot-t td.in, #mn-pivot-t td.out, .mn-table td.amt, .mn-item-amt, .mcard-amt) {
+  filter: blur(6px); transition: filter .15s; user-select: none;
+}
+#view-money.mn-private :is(#mn-totals b, #mn-totals small, .mn-wallet > span:last-child, #mn-plans b, #mn-plans .mn-goal small,
+  .mn-bud-top span:last-child, #mn-pivot-t td.in, #mn-pivot-t td.out, .mn-table td.amt, .mn-item-amt, .mcard-amt):hover { filter: none; }
+#view-money.mn-private #mn-trend rect { opacity: .25; }
