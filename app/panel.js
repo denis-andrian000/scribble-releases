@@ -289,6 +289,13 @@ function moneyCard(r) {
   const chips = el('div', 'mcard-chips');
   if (r.category) { const ch = el('span', 'mchip cat'); ch.textContent = r.category; if (r.color) ch.style.setProperty('--c', r.color); chips.append(ch); }
   const wc = el('span', 'mchip'); wc.textContent = r.kind === 'transfer' ? `${r.wallet} → ${r.toWallet}` : r.wallet; chips.append(wc);
+  if (!r.planned && r.date) {
+    // when it happened (the date read from a screenshot or said in chat), so a batch can be checked against the source
+    const dt = new Date(r.date + 'T12:00'), sameYear = dt.getFullYear() === new Date().getFullYear();
+    const dc = el('span', 'mchip date'); dc.textContent = dt.toLocaleDateString(window.I18n ? I18n.locale() : undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    dc.title = dt.toLocaleDateString(window.I18n ? I18n.locale() : undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    chips.prepend(dc);
+  }
   if (r.planned) { const pl = el('span', 'mchip planned'); pl.textContent = `${t('planned')} · ${new Date(r.date + 'T12:00').toLocaleDateString(window.I18n ? I18n.locale() : undefined, { day: 'numeric', month: 'short' })}`; chips.append(pl); }
   info.append(d, chips);
   const amt = el('div', 'mcard-amt ' + r.kind); amt.textContent = (r.kind === 'in' ? '+' : r.kind === 'out' ? '−' : '') + rpFmt(r.amount).replace('−', '');

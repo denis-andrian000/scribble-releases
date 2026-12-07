@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.34.2";
+globalThis.__SCRIBBLE_VERSION__ = "1.34.3";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -36785,6 +36785,7 @@ Money: you also keep track of the user's money (spending, income, transfers betw
 - Amounts: pass them as the user wrote them ("45rb", "8,5 juta"). Never do the arithmetic yourself: balances, totals and what's left all come from the tools.
 - If add_money_record says it was not saved, follow its note: ask exactly what it says, with its options. When a wallet would go below zero, tell the user plainly and give the options from the result.
 - Moving money between their own wallets (top up GoPay from BCA, tarik tunai) is a transfer, not spending.
+- Recording from a screenshot, statement or list: give each record its own date as shown there (not today), and say in your reply which dates you used.
 - A payment for later ("besok bayar internet 350rb") is a planned record with its date. Also offer to add a task for it.
 - Receipts and bank/e-wallet notifications: read the total, the shop and the date, then record it (source "receipt" or "notification"). Ask for the wallet unless the receipt shows it.
 - To offer choices the user can tap, end your message with one line: [[options: First | Second | Third]]. Use it whenever you ask which wallet or category (add "+ New wallet" or "+ New category" as the last option) and for the options a result gives you.
@@ -40129,7 +40130,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.34.2",
+        version: "1.34.3",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40203,6 +40204,30 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.34.3",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Improved",
+              items: [
+                "Money cards in the chat show the date of each record, so a batch read from a screenshot can be checked against it at a glance. Hover the date for the full day.",
+                "When recording transactions from a screenshot or statement, the buddy uses each transaction's own date and says which dates it used."
+              ],
+              kind: "improved"
+            }
+          ],
+          id: [
+            {
+              title: "Ditingkatkan",
+              items: [
+                "Kartu uang di obrolan kini menampilkan tanggal tiap catatan, jadi transaksi yang dibaca dari screenshot bisa langsung dicocokkan. Arahkan kursor ke tanggal untuk melihat hari lengkapnya.",
+                "Saat mencatat transaksi dari screenshot atau mutasi, buddy memakai tanggal masing-masing transaksi dan menyebutkan tanggal yang dipakai."
+              ],
+              kind: "improved"
+            }
+          ]
+        },
         {
           v: "1.34.2",
           date: "2026-12-07",
@@ -40869,28 +40894,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 '**Right-click to add** in the Tree: on a folder, a new project, task or section there, or a new folder; on a project, a new task in it; on a section, a new project. "+ New" next to Open / Done / All does the same on touch screens.'
               ],
               kind: "feature"
-            }
-          ]
-        },
-        {
-          v: "1.27.0",
-          date: "2026-11-13",
-          en: [
-            {
-              title: "Added",
-              items: [
-                `**Your buddy presents**: ask "show me only the Chatwoot project", "list my tasks in the table", "show my food spending this month" or "open the vendor page", and it shows it: in full screen on the left next to the chat, in the small window by switching to it. A dark bar says what it's showing, with "Show everything" to go back.`,
-                "**See a plan before it's saved**: when your buddy suggests new dates for tasks (a timeline for a project, catching up on late tasks), in full screen the Timeline on the left shows its plan first as striped bars, with where each task was. Drag a striped bar to adjust it; Save all or Discard there or on the card in the chat.",
-                "**All** next to Open and Done in Tasks, to see open and finished tasks together."
-              ],
-              kind: "feature"
-            },
-            {
-              title: "Fixed",
-              items: [
-                `A few labels under the buddy's replies showed raw names ("save_template", "use_template").`
-              ],
-              kind: "fix"
             }
           ]
         }

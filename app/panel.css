@@ -1185,3 +1185,5 @@ body.wide .mn-table th, body.wide .mn-table td { padding: 9px 12px; }
 #view-money.mn-private :is(#mn-totals b, #mn-totals small, .mn-wallet > span:last-child, #mn-plans b, #mn-plans .mn-goal small,
   .mn-bud-top span:last-child, #mn-pivot-t td.in, #mn-pivot-t td.out, .mn-table td.amt, .mn-item-amt, .mcard-amt):hover { filter: none; }
 #view-money.mn-private #mn-trend rect { opacity: .25; }
+
+.mchip.date { background: transparent; border: 1px solid var(--line); color: var(--ink-2); font-variant-numeric: tabular-nums; }
