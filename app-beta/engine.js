@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.35.0";
+globalThis.__SCRIBBLE_VERSION__ = "1.36.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -5076,16 +5076,21 @@ ${groups[n].map(fmt).join("\n")}
           }
           return b;
         }
+        // savings (Tabungan, deposito, dana darurat): money not meant for spending, left out of "what's left".
+        // Set on the wallet; until then a savings-sounding name counts.
+        isSavings(w) {
+          return w.savings !== void 0 ? !!w.savings : /tabungan|saving|deposito|dana darurat|emergency|investasi|investment/i.test(w.name || "");
+        }
         walletView(w) {
           const balance = this.balance(w.id);
-          return { id: w.id, name: w.name, type: w.type, color: w.color, image: w.image || null, start: w.start || 0, low: w.low ?? null, salary: !!w.salary, balance, isLow: w.low != null && balance < w.low };
+          return { id: w.id, name: w.name, type: w.type, color: w.color, image: w.image || null, start: w.start || 0, low: w.low ?? null, salary: !!w.salary, savings: this.isSavings(w), balance, isLow: w.low != null && balance < w.low };
         }
         // ---- changes
         touch(it) {
           it.updated = now();
           return it;
         }
-        addWallet({ name, type = "cash", start = 0, low = null, salary = false, force = false }) {
+        addWallet({ name, type = "cash", start = 0, low = null, salary = false, savings, force = false }) {
           name = String(name || "").trim().slice(0, 40);
           if (!name) throw new Error("A wallet needs a name.");
           const exact = this.wallet(name);
@@ -5101,7 +5106,7 @@ ${groups[n].map(fmt).join("\n")}
               this.touch(w2);
             }
           }
-          const w = this.touch({ id: "w" + newId(), name, type, start: amount, low: low == null || low === "" ? null : parseAmount(low), salary: !!salary, color: WALLET_COLORS[type] });
+          const w = this.touch({ id: "w" + newId(), name, type, start: amount, low: low == null || low === "" ? null : parseAmount(low), salary: !!salary, color: WALLET_COLORS[type], ...savings !== void 0 ? { savings: !!savings } : {} });
           this.d.wallets.push(w);
           this.save();
           return { ok: true, wallet: this.walletView(w) };
@@ -5131,6 +5136,7 @@ ${groups[n].map(fmt).join("\n")}
             else if (/^data:image\/(png|jpeg|webp);base64,/.test(fields.image) && fields.image.length < 12e4) w.image = fields.image;
             else throw new Error("That picture is too big.");
           }
+          if (fields.savings !== void 0) w.savings = !!fields.savings;
           if (fields.salary !== void 0) {
             if (fields.salary) {
               for (const o of this.wallets()) if (o.salary && o.id !== w.id) {
@@ -5440,22 +5446,48 @@ ${groups[n].map(fmt).join("\n")}
           }
           return out;
         }
-        // What's left to spend: all wallets now, minus payments planned from today to the end of the month
+        // the next payday: a repeating income that looks like salary (gaji, payroll…), if there is one
+        nextPayday() {
+          const sal = this.recurring().filter((r) => r.kind === "in" && (/gaji|salary|payroll|gajian|upah/i.test(r.description) || r.category && /salary|gaji/i.test((this.category(r.category) || {}).name || "")));
+          const next = sal.map((r) => r.next).filter(Boolean).sort()[0];
+          return next || null;
+        }
+        // What's left to spend: wallets you spend from (savings left out) now, and after what's planned until payday (or month end)
         outlook() {
-          const t = today(), end = t.slice(0, 7) + "-31";
-          const total = this.wallets().reduce((a, w) => a + this.balance(w.id), 0);
-          const planned = this.records().filter((r) => r.planned && r.kind === "out" && r.date >= t && r.date <= end);
-          const plannedSum = planned.reduce((a, r) => a + r.amount, 0);
+          const t = today(), payday = this.nextPayday();
           const [y, m, dd] = t.split("-").map(Number);
-          const daysLeft = new Date(y, m, 0).getDate() - dd + 1;
-          const free = total - plannedSum;
+          const monthEnd = `${t.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+          const until = payday && payday > t ? payday : monthEnd;
+          const spend = new Set(this.wallets().filter((w) => !this.isSavings(w)).map((w) => w.id));
+          const savingsW = this.wallets().filter((w) => this.isSavings(w));
+          const total = this.wallets().reduce((a, w) => a + this.balance(w.id), 0);
+          const now2 = [...spend].reduce((a, id) => a + this.balance(id), 0);
+          const planned = this.records().filter((r) => r.planned && r.date >= t && (payday ? r.date < until : r.date <= until));
+          let change = 0;
+          const lines = [];
+          for (const r of planned) {
+            let d = 0;
+            if (r.kind === "in" && spend.has(r.wallet)) d = r.amount;
+            else if (r.kind === "out" && spend.has(r.wallet)) d = -r.amount;
+            else if (r.kind === "transfer") d = (spend.has(r.toWallet) ? r.amount : 0) - (spend.has(r.wallet) ? r.amount : 0);
+            if (!d) continue;
+            change += d;
+            lines.push(`${r.date} ${r.description} ${d > 0 ? "+" : "\u2212"}${rp(Math.abs(d)).replace("-", "")}`);
+          }
+          const after = now2 + change;
+          const daysLeft = Math.max(1, Math.round((Date.parse(until + "T12:00:00Z") - Date.parse(t + "T12:00:00Z")) / 864e5) + (payday ? 0 : 1));
           return {
-            all_wallets: rp(total),
-            planned_this_month: planned.map((r) => `${r.date} ${r.description} ${rp(r.amount)}`),
-            free_to_spend: rp(free),
+            left_now: rp(now2),
+            left_after_planned: rp(after),
+            until,
+            until_is: payday ? "next payday" : "end of month (no salary set as a repeating income)",
+            savings_left_out: savingsW.map((w) => `${w.name} ${rp(this.balance(w.id))}`),
+            all_wallets_with_savings: rp(total),
+            planned_until_then: lines,
+            free_to_spend: rp(after),
             days_left: daysLeft,
-            per_day: rp(Math.floor(free / Math.max(1, daysLeft))),
-            tight: free < 0
+            per_day: rp(Math.floor(after / daysLeft)),
+            tight: after < 0
           };
         }
         // For the AI: a compact summary (wallets, categories, recent records) so it can answer questions and pick names
@@ -5805,7 +5837,7 @@ ${groups[n].map(fmt).join("\n")}
             month: ym,
             money_in: rp(m.totals.in),
             money_out: rp(m.totals.out),
-            wallets: m.wallets.map((w) => `${w.name}: ${rp(w.balance)}${w.salary ? " (salary goes here)" : ""}${w.isLow ? " (low)" : ""}`),
+            wallets: m.wallets.map((w) => `${w.name}: ${rp(w.balance)}${w.salary ? " (salary goes here)" : ""}${w.savings ? " (savings: not counted as money to spend)" : ""}${w.isLow ? " (low)" : ""}`),
             spending_categories: m.categories.filter((c) => !c.hidden && c.kind === "out").map((c) => `${c.name}${c.spent ? ": " + rp(c.spent) : ""}${c.budget != null ? " of " + rp(c.budget) + " budget" : ""}`),
             income_categories: m.categories.filter((c) => !c.hidden && c.kind === "in").map((c) => c.name),
             shops: m.shops.map((s) => `${s.match} \u2192 ${s.category}`),
@@ -36782,7 +36814,12 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
         {
           name: "add_wallet",
           description: "Add a wallet: where the user keeps money (Cash, a bank account, an e-wallet like GoPay or OVO, a credit card). If the name looks like an existing wallet, nothing is added and the result says which; ask the user whether they meant that one, and pass force only if they say it is really new.",
-          input_schema: { type: "object", properties: { name: { type: "string" }, type: { type: "string", enum: ["cash", "bank", "ewallet", "card"] }, balance: { type: "string", description: "What is in it right now, as the user said it." }, low: { type: "string", description: "Optional: warn when it goes below this." }, salary: { type: "boolean" }, force: { type: "boolean" } }, required: ["name", "type", "balance"] }
+          input_schema: { type: "object", properties: { name: { type: "string" }, type: { type: "string", enum: ["cash", "bank", "ewallet", "card"] }, balance: { type: "string", description: "What is in it right now, as the user said it." }, low: { type: "string", description: "Optional: warn when it goes below this." }, salary: { type: "boolean" }, savings: { type: "boolean", description: `Money put aside (Tabungan, deposito, dana darurat): left out of "what's left to spend".` }, force: { type: "boolean" } }, required: ["name", "type", "balance"] }
+        },
+        {
+          name: "update_wallet",
+          description: `Change a wallet: rename it, mark it as savings (left out of "what's left to spend") or not, or make it the wallet salary goes into.`,
+          input_schema: { type: "object", properties: { wallet: { type: "string" }, name: { type: "string", description: "New name." }, savings: { type: "boolean" }, salary: { type: "boolean" } }, required: ["wallet"] }
         },
         {
           name: "set_wallet_balance",
@@ -36881,7 +36918,7 @@ Memory: you remember the user across chats. What you know is given at the start 
 - When they tell you something lasting about themselves, their people, their preferences or their ongoing work, keep it with remember (one short line). When something changes, remember the new line with replaces. Mention it in a few words ("Noted.").
 - "Forget that / lupakan" means forget.
 - For "what did we talk about\u2026" questions, use search_chats, then answer and link the chat.`;
-      var MONEY_WRITES = /* @__PURE__ */ new Set(["add_money_record", "update_money_record", "delete_money_record", "add_wallet", "set_wallet_balance", "add_category", "remember_shop", "add_recurring", "update_recurring", "mark_paid", "split_bill", "add_debt", "settle_debt", "add_goal", "update_goal"]);
+      var MONEY_WRITES = /* @__PURE__ */ new Set(["add_money_record", "update_money_record", "delete_money_record", "add_wallet", "update_wallet", "set_wallet_balance", "add_category", "remember_shop", "add_recurring", "update_recurring", "mark_paid", "split_bill", "add_debt", "settle_debt", "add_goal", "update_goal"]);
       var MONEY_PROMPT = `
 
 Money: you also keep track of the user's money (spending, income, transfers between their own wallets, planned payments), with the money tools.
@@ -36890,6 +36927,8 @@ Money: you also keep track of the user's money (spending, income, transfers betw
 - Amounts: pass them as the user wrote them ("45rb", "8,5 juta"). Never do the arithmetic yourself: balances, totals and what's left all come from the tools.
 - If add_money_record says it was not saved, follow its note: ask exactly what it says, with its options. When a wallet would go below zero, tell the user plainly and give the options from the result.
 - Moving money between their own wallets (top up GoPay from BCA, tarik tunai) is a transfer, not spending.
+- "How much is left?" / "sisa duit berapa?": answer in one or two short lines from money_overview outlook, and nothing more: left_now (savings wallets already left out), then what it will be after the planned ins and outs until outlook.until (left_after_planned), e.g. "Sisa Rp 2.353.300. Setelah yang terjadwal sampai 31 Des: Rp 2.537.983 (tabungan tidak dihitung)." No list per wallet or per payment unless they ask. If there is no salary set, say "until the end of the month" and at most once offer to add their payday; never make the number wait on it.
+- A wallet that holds savings (Tabungan, deposito, dana darurat) is left out of what's left; if the user says one should or shouldn't count, use update_wallet with savings.
 - Recording from a screenshot, statement or list: give each record its own date as shown there (not today), and say in your reply which dates you used.
 - A payment for later ("besok bayar internet 350rb") is a planned record with its date. Also offer to add a task for it.
 - Receipts and bank/e-wallet notifications: read the total, the shop and the date, then record it (source "receipt" or "notification"). Ask for the wallet unless the receipt shows it.
@@ -37038,6 +37077,12 @@ Two-way saving: every change you make to the notebook or tasks is shown to the u
               return { deleted: m.deleteRecord(input.id) };
             case "add_wallet":
               return m.addWallet({ ...input, start: input.balance });
+            case "update_wallet": {
+              const w = m.wallet(input.wallet);
+              if (!w) return { saved: false, note: "No such wallet. Ask which one.", wallets: m.wallets().map((x) => x.name) };
+              const { wallet, ...f } = input;
+              return { saved: true, wallet: m.updateWallet(w.id, f) };
+            }
             case "set_wallet_balance": {
               const w = m.wallet(input.wallet);
               if (!w) return { saved: false, note: "No such wallet. Ask which one.", wallets: m.wallets().map((x) => x.name) };
@@ -37795,6 +37840,8 @@ The time now: ${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 5)}.`;
             return "Deleted a money record";
           case "add_wallet":
             return `Wallet ${input.name || ""}`.trim();
+          case "update_wallet":
+            return `Changed wallet ${input.wallet || ""}`.trim();
           case "set_wallet_balance":
             return `Balance of ${input.wallet || input.name || "a wallet"}`;
           case "add_category":
@@ -39973,7 +40020,8 @@ Content-Type: application/octet-stream\r
         "Show amounts": "Tampilkan nominal",
         "{0}, at today's rate. The bank's real charge can differ a little.": "{0}, dengan kurs hari ini. Tagihan asli dari bank bisa sedikit berbeda.",
         "At today's rate. The bank's real charge can differ a little.": "Dengan kurs hari ini. Tagihan asli dari bank bisa sedikit berbeda.",
-        "Rates by Exchange Rate API": "Kurs dari Exchange Rate API"
+        "Rates by Exchange Rate API": "Kurs dari Exchange Rate API",
+        "Savings: don't count it in what's left to spend": "Tabungan: jangan hitung sebagai uang yang bisa dipakai"
       };
     }
   });
@@ -40248,7 +40296,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.35.0",
+        version: "1.36.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40322,6 +40370,44 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.36.0",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Improved",
+              items: [
+                `**"How much is left?" gets a straight answer.** The buddy now replies in one or two lines: what you have now, and what it will be after what's planned until your next payday (or the end of the month). No list of every wallet unless you ask.`,
+                "Savings wallets (Tabungan, deposito, dana darurat\u2026) are left out of what's left to spend. A savings-sounding name counts on its own; any wallet can be switched on or off with the new Savings switch in Wallets \u203A Edit, or by telling your buddy."
+              ],
+              kind: "improved"
+            },
+            {
+              title: "Added",
+              items: [
+                "The buddy can now rename a wallet, mark it as savings or make it the salary wallet when you ask."
+              ],
+              kind: "feature"
+            }
+          ],
+          id: [
+            {
+              title: "Ditingkatkan",
+              items: [
+                '**"Sisa duit berapa?" dijawab langsung.** Buddy sekarang menjawab dalam satu-dua baris: uang yang ada sekarang, dan jadi berapa setelah yang terjadwal sampai gajian berikutnya (atau akhir bulan). Tanpa daftar per dompet kecuali kamu minta.',
+                "Dompet tabungan (Tabungan, deposito, dana darurat\u2026) tidak dihitung sebagai uang yang bisa dipakai. Nama yang berbau tabungan otomatis dihitung begitu; dompet mana pun bisa dinyalakan atau dimatikan lewat tombol Tabungan baru di Dompet \u203A Edit, atau bilang ke buddy."
+              ],
+              kind: "improved"
+            },
+            {
+              title: "Baru",
+              items: [
+                "Buddy sekarang bisa mengganti nama dompet, menandainya sebagai tabungan, atau menjadikannya dompet gaji kalau kamu minta."
+              ],
+              kind: "feature"
+            }
+          ]
+        },
         {
           v: "1.35.0",
           date: "2026-12-07",
@@ -41000,26 +41086,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 "Right-click a task: Edit, Mark done, Delete."
               ],
               kind: "feature"
-            }
-          ]
-        },
-        {
-          v: "1.27.2",
-          date: "2026-11-13",
-          en: [
-            {
-              title: "Added",
-              items: [
-                'Your buddy can now **create folders** ("add folder Monitoring"), **move a project** with all its tasks into another folder or section, or rename it, and **remove a project** (it asks whether to delete its open tasks or keep them; Undo brings it back). Each one shows a card to confirm first.'
-              ],
-              kind: "feature"
-            },
-            {
-              title: "Fixed",
-              items: [
-                `With some AI models (Gemini), the buddy's reply after saving was just "Here's how I'd file that:" instead of saying what it did. It now confirms what was done in one line.`
-              ],
-              kind: "fix"
             }
           ]
         }

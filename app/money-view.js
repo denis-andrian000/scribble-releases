@@ -378,7 +378,8 @@
     const bal = inputEl('text', w ? String(w.balance) : '', '2.500.000'); bal.inputMode = 'numeric';
     const low = inputEl('text', w && w.low != null ? String(w.low) : '', t('optional, e.g. 100.000')); low.inputMode = 'numeric';
     const sal = h('label', 'toggle'); const salI = inputEl('checkbox'); salI.checked = !!(w && w.salary); sal.append(salI, h('span', '', t('My salary goes here')));
-    f.append(field(t('Name'), name), field(t('Type'), type), field(w ? t('Balance now') : t('Starting balance'), bal), field(t('Warn me below'), low), sal);
+    const sav = h('label', 'toggle'); const savI = inputEl('checkbox'); savI.checked = !!(w && w.savings); sav.append(savI, h('span', '', t('Savings: don\'t count it in what\'s left to spend')));
+    f.append(field(t('Name'), name), field(t('Type'), type), field(w ? t('Balance now') : t('Starting balance'), bal), field(t('Warn me below'), low), sal, sav);
     if (w) {
       // your own picture for this wallet (e.g. the logo saved from your bank's site); otherwise a colour badge
       const pr = h('div', 'mn-pic-row');
@@ -403,11 +404,11 @@
     save.addEventListener('click', async () => {
       if (!name.value.trim()) return err(f, t('Give it a name.'));
       if (w) {
-        let r = await S.moneyUpdateWallet(w.id, { name: name.value, type: ty, low: low.value.trim() || null, salary: salI.checked });
+        let r = await S.moneyUpdateWallet(w.id, { name: name.value, type: ty, low: low.value.trim() || null, salary: salI.checked, savings: savI.checked });
         if (r.ok && bal.value.trim() !== String(w.balance)) r = await S.moneySetBalance(w.id, bal.value);
         if (!r.ok) return err(f, r.error);
       } else {
-        const r = await S.moneyAddWallet({ name: name.value, type: ty, start: bal.value || 0, low: low.value.trim() || null, salary: salI.checked, force: forced });
+        const r = await S.moneyAddWallet({ name: name.value, type: ty, start: bal.value || 0, low: low.value.trim() || null, salary: salI.checked, savings: savI.checked, force: forced });
         if (!r.ok) return err(f, r.error);
         const res = r.result;
         if (!res.ok && res.exists) return err(f, `${t('You already have')} ${res.exists.name}.`);
