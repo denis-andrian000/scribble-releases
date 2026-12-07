@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.34.0";
+globalThis.__SCRIBBLE_VERSION__ = "1.34.1";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -40129,7 +40129,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.34.0",
+        version: "1.34.1",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40203,6 +40203,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.34.1",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Fixed",
+              items: [
+                "In the Wallets list, a wallet's logo or picture sat on top of its name. It now sits beside it."
+              ],
+              kind: "fix"
+            }
+          ],
+          id: [
+            {
+              title: "Diperbaiki",
+              items: [
+                "Di daftar Dompet, logo atau gambar dompet menumpuk di atas namanya. Sekarang letaknya di samping nama."
+              ],
+              kind: "fix"
+            }
+          ]
+        },
         {
           v: "1.34.0",
           date: "2026-12-07",
@@ -40865,19 +40887,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
               title: "Fixed",
               items: [
                 "In an empty chat, the suggestions area could sit over the typing box and the Send button, so they couldn't be tapped."
-              ],
-              kind: "fix"
-            }
-          ]
-        },
-        {
-          v: "1.26.2",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Fixed",
-              items: [
-                "The Windows taskbar button of full-screen Scribble is now tied to the Scribble app icon directly, for PCs that still showed a blank page."
               ],
               kind: "fix"
             }
