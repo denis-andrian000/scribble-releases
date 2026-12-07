@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.34.1";
+globalThis.__SCRIBBLE_VERSION__ = "1.34.2";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -40129,7 +40129,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.34.1",
+        version: "1.34.2",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40203,6 +40203,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.34.2",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Fixed",
+              items: [
+                `The buddy forgot a screenshot right after reading it, so "yes, record those 10" on the next message failed with "I don't have the amounts anymore". Pictures and files now stay readable for the next 3 messages, then are dropped to keep the chat light.`
+              ],
+              kind: "fix"
+            }
+          ],
+          id: [
+            {
+              title: "Diperbaiki",
+              items: [
+                'Buddy lupa isi screenshot tepat setelah membacanya, jadi "ya, catat 10 transaksi itu" di pesan berikutnya gagal dengan "aku nggak punya nominalnya lagi". Sekarang gambar dan file tetap bisa dibaca untuk 3 pesan berikutnya, baru setelah itu dilepas supaya obrolan tetap ringan.'
+              ],
+              kind: "fix"
+            }
+          ]
+        },
         {
           v: "1.34.1",
           date: "2026-12-07",
@@ -40867,26 +40889,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
               title: "Fixed",
               items: [
                 `A few labels under the buddy's replies showed raw names ("save_template", "use_template").`
-              ],
-              kind: "fix"
-            }
-          ]
-        },
-        {
-          v: "1.26.3",
-          date: "2026-11-12",
-          en: [
-            {
-              title: "Changed",
-              items: [
-                "**On phones, Enter makes a new line** and the \u279C button sends, like WhatsApp. With a real keyboard (computer), Enter still sends and Shift+Enter makes a new line."
-              ],
-              kind: "improved"
-            },
-            {
-              title: "Fixed",
-              items: [
-                "In an empty chat, the suggestions area could sit over the typing box and the Send button, so they couldn't be tapped."
               ],
               kind: "fix"
             }
@@ -42320,6 +42322,15 @@ In one short line say what it is, then offer what to do with it as options (add 
         if (a.kind === "text") return { type: "document", title: a.name, source: { type: "text", media_type: "text/plain", data: a.data } };
         return null;
       }
+      var KEEP_FILES_TURNS = 3;
+      function compactOldAttachments() {
+        const isTurn = (m) => m.role === "user" && (typeof m.content === "string" || !m.content.some((b) => b.type === "tool_result"));
+        const turnStarts = chat.messages.map((m, i) => isTurn(m) ? i : -1).filter((i) => i >= 0);
+        const keepFrom = turnStarts.length > KEEP_FILES_TURNS ? turnStarts[turnStarts.length - KEEP_FILES_TURNS] : 0;
+        chat.messages.forEach((m, i) => {
+          if (i < keepFrom && Array.isArray(m.content) && m.content.some((b) => b.type === "image" || b.type === "document")) compactAttachments(i);
+        });
+      }
       function compactAttachments(index) {
         const m = chat.messages[index];
         if (!m || !Array.isArray(m.content)) return;
@@ -42575,7 +42586,7 @@ ${brief}` }, ...blocks];
             else if (ev.type === "notools") markNoTools(ev.conn, ev.model);
             else if (ev.type === "reroute") sendPanel("chat:tool", `${ev.from} is ${ev.status === 429 ? "rate-limited" : ev.status === 402 ? "out of credit" : "busy"}, switched to ${ev.to} (free)`);
           }, approve);
-          compactAttachments(before);
+          compactOldAttachments();
           saveChat();
           scheduleSync(3e3);
           sendBuddy("buddy:state", changed ? "happy" : "idle");
