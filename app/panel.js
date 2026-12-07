@@ -296,6 +296,7 @@ function moneyCard(r) {
     dc.title = dt.toLocaleDateString(window.I18n ? I18n.locale() : undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     chips.prepend(dc);
   }
+  if (r.fx) { const fc = el('span', 'mchip fx'); fc.textContent = r.fx; fc.title = t('At today\'s rate. The bank\'s real charge can differ a little.'); chips.append(fc); }
   if (r.planned) { const pl = el('span', 'mchip planned'); pl.textContent = `${t('planned')} · ${new Date(r.date + 'T12:00').toLocaleDateString(window.I18n ? I18n.locale() : undefined, { day: 'numeric', month: 'short' })}`; chips.append(pl); }
   info.append(d, chips);
   const amt = el('div', 'mcard-amt ' + r.kind); amt.textContent = (r.kind === 'in' ? '+' : r.kind === 'out' ? '−' : '') + rpFmt(r.amount).replace('−', '');

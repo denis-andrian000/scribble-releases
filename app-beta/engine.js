@@ -1,5 +1,5 @@
 globalThis.process = globalThis.process || { env: {}, platform: 'android', versions: {}, argv: [], cwd: () => '/', nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
-globalThis.__SCRIBBLE_VERSION__ = "1.34.3";
+globalThis.__SCRIBBLE_VERSION__ = "1.35.0";
 var __dirname = '/app/src', __filename = '/app/src/main.js';
 (() => {
   var __create = Object.create;
@@ -4954,6 +4954,19 @@ ${groups[n].map(fmt).join("\n")}
         return Number.isFinite(n) ? Math.round(n) : NaN;
       }
       var rp = (n) => (n < 0 ? "-" : "") + "Rp " + Math.abs(Math.round(n || 0)).toLocaleString("id-ID");
+      function parseForeign(v) {
+        let s = String(v ?? "").replace(/[^\d.,-]/g, "");
+        if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, "");
+        else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+        else s = s.replace(",", ".");
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+      }
+      var curCode = (c) => {
+        const x = String(c || "").trim().toUpperCase().replace(/^\$$|^US\$$/, "USD");
+        return /^[A-Z]{3}$/.test(x) ? x : null;
+      };
+      var fxLabel = (cur, amt) => `${cur} ${Number(amt).toLocaleString("en-US", { minimumFractionDigits: Number(amt) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
       var Money = class _Money {
         constructor(file) {
           this.file = file;
@@ -4985,6 +4998,7 @@ ${groups[n].map(fmt).join("\n")}
           d = d && typeof d === "object" ? d : {};
           const arr = (x) => Array.isArray(x) ? x.filter((i) => i && typeof i === "object" && i.id) : [];
           const out = { v: 1, wallets: arr(d.wallets), categories: arr(d.categories), records: arr(d.records), shops: arr(d.shops), recurring: arr(d.recurring), debts: arr(d.debts), goals: arr(d.goals) };
+          out.fx = d.fx && typeof d.fx === "object" && !Array.isArray(d.fx) ? d.fx : {};
           if (!out.categories.length) {
             const t = 1;
             out.categories = STARTER.map(([name, kind], i) => ({ id: "c" + norm(name), name, kind, color: CAT_COLORS[i % CAT_COLORS.length], budget: null, updated: t }));
@@ -5004,6 +5018,8 @@ ${groups[n].map(fmt).join("\n")}
             }
             out[k] = [...m.values()];
           }
+          out.fx = { ...a.fx };
+          for (const [c, f] of Object.entries(b.fx || {})) if (!out.fx[c] || f && (f.updated || 0) >= (out.fx[c].updated || 0)) out.fx[c] = f;
           return out;
         }
         live(k) {
@@ -5382,7 +5398,8 @@ ${groups[n].map(fmt).join("\n")}
             categoryId: r.category,
             color: c ? c.color : void 0,
             planned: !!r.planned,
-            source: r.source
+            source: r.source,
+            fx: r.fx ? `${fxLabel(r.fx.currency, r.fx.amount)} @ ${rp(r.fx.rate).replace("Rp ", "")}` : void 0
           };
         }
         // Everything the Money screen shows for one month (YYYY-MM)
@@ -5475,11 +5492,72 @@ ${groups[n].map(fmt).join("\n")}
           }
           return iso(c);
         }
+        // ---- exchange rates (for bills in another currency, like a USD subscription)
+        fxRate(cur) {
+          const f = (this.d.fx || {})[cur];
+          return f && f.rate > 0 ? f.rate : null;
+        }
+        fxCurrencies() {
+          return [...new Set(this.recurring().map((r) => r.currency).filter(Boolean))];
+        }
+        // fetch today's rate when it's older than a day (Money.fxFetch is set by the app); true when one changed
+        async refreshFx(cur, force = false) {
+          cur = curCode(cur);
+          if (!cur || cur === "IDR" || !_Money.fxFetch) return false;
+          const f = (this.d.fx || {})[cur], t = today();
+          if (!force && f && f.date === t) return false;
+          let rate = null;
+          try {
+            rate = Number(await _Money.fxFetch(cur));
+          } catch {
+          }
+          if (!(rate > 0)) return false;
+          this.d.fx = this.d.fx || {};
+          this.d.fx[cur] = { rate: Math.round(rate * 100) / 100, date: t, updated: now() };
+          return true;
+        }
+        async refreshAllFx() {
+          let any = false;
+          for (const c of this.fxCurrencies()) if (await this.refreshFx(c)) any = true;
+          return any;
+        }
+        // a foreign bill's rupiah estimate follows the latest rate, on the rule and on its upcoming planned payments
+        applyFx() {
+          let changed = false;
+          for (const r of this.recurring().filter((x) => x.currency && x.foreign)) {
+            const rate = this.fxRate(r.currency);
+            if (!rate) continue;
+            const amt = Math.round(r.foreign * rate);
+            if (r.amount !== amt || r.rate !== rate) {
+              r.amount = amt;
+              r.rate = rate;
+              r.updated = now();
+              changed = true;
+            }
+            for (const x of this.records().filter((x2) => x2.recurring === r.id && x2.planned && x2.date >= today())) {
+              if (x.amount !== amt || !x.fx || x.fx.rate !== rate) {
+                x.amount = amt;
+                x.fx = { currency: r.currency, amount: r.foreign, rate };
+                x.updated = now();
+                changed = true;
+              }
+            }
+          }
+          return changed;
+        }
         recurring() {
           return this.live("recurring");
         }
-        addRecurring({ description, amount, kind = "out", wallet, category, every = "month", day, month }) {
-          const amt = parseAmount(amount);
+        addRecurring({ description, amount, kind = "out", wallet, category, every = "month", day, month, currency }) {
+          const cur = curCode(currency) || (/^\s*(\$|usd)/i.test(String(amount)) ? "USD" : null);
+          let amt, foreign;
+          if (cur && cur !== "IDR") {
+            foreign = parseForeign(amount);
+            if (!(foreign > 0)) return { saved: false, note: `Ask how much it is in ${cur}.` };
+            const rate = this.fxRate(cur);
+            if (!rate) return { saved: false, note: `Couldn't get today's ${cur} rate (no internet?). Ask the user to try again in a moment, or for the amount in rupiah.` };
+            amt = Math.round(foreign * rate);
+          } else amt = parseAmount(amount);
           if (!description) return { saved: false, note: "Ask what the payment is for." };
           if (!Number.isFinite(amt) || amt <= 0) return { saved: false, note: "Ask how much it is." };
           if (!["month", "week", "year"].includes(every)) every = "month";
@@ -5488,7 +5566,7 @@ ${groups[n].map(fmt).join("\n")}
           if (!w) return { saved: false, ask: "wallet", wallets: this.wallets().map((x) => x.name), note: "Ask which wallet it is paid from, with the wallets as options." };
           const c = category ? this.category(category) : null;
           if (category && !c) return { saved: false, ask: "category", categories: this.categories().filter((x) => x.kind === kind).map((x) => x.name), note: `"${category}" is not one of the user's categories. Ask which one.` };
-          const dup = this.recurring().find((r2) => looksSame(r2.description, description) && r2.amount === amt);
+          const dup = this.recurring().find((r2) => looksSame(r2.description, description) && (foreign ? r2.foreign === foreign : r2.amount === amt));
           if (dup) return { saved: false, note: `There is already a recurring "${dup.description}" for ${rp(dup.amount)}. Ask whether to change that one instead.` };
           const r = {
             id: "q" + newId(),
@@ -5503,6 +5581,11 @@ ${groups[n].map(fmt).join("\n")}
             next: null,
             updated: now()
           };
+          if (foreign) {
+            r.currency = cur;
+            r.foreign = foreign;
+            r.rate = this.fxRate(cur);
+          }
           r.next = _Money.nextDate(r, today());
           this.d.recurring.push(r);
           this.ensureRecurring();
@@ -5512,7 +5595,27 @@ ${groups[n].map(fmt).join("\n")}
         updateRecurring(id, fields = {}) {
           const r = this.recurring().find((x) => x.id === id || looksSame(x.description, String(id)));
           if (!r) throw new Error("No such recurring payment.");
-          if (fields.amount !== void 0) r.amount = parseAmount(fields.amount);
+          if (fields.currency !== void 0) {
+            const c = curCode(fields.currency);
+            if (!c || c === "IDR") {
+              delete r.currency;
+              delete r.foreign;
+              delete r.rate;
+            } else r.currency = c;
+          }
+          if (fields.amount !== void 0) {
+            if (r.currency) {
+              const f = parseForeign(fields.amount);
+              if (f > 0) {
+                r.foreign = f;
+                const rate = this.fxRate(r.currency);
+                if (rate) {
+                  r.rate = rate;
+                  r.amount = Math.round(f * rate);
+                }
+              }
+            } else r.amount = parseAmount(fields.amount);
+          }
           for (const k of ["description", "every", "day", "month"]) if (fields[k] !== void 0) r[k] = k === "day" || k === "month" ? Number(fields[k]) : fields[k];
           if (fields.wallet) {
             const w = this.wallet(fields.wallet);
@@ -5531,13 +5634,14 @@ ${groups[n].map(fmt).join("\n")}
         }
         recurringView(r) {
           const w = this.wallet(r.wallet), c = r.category ? this.category(r.category) : null;
-          return { id: r.id, description: r.description, amount: rp(r.amount), kind: r.kind, wallet: w ? w.name : "?", category: c ? c.name : null, every: r.every, day: r.day, month: r.month, next: r.next };
+          const amount = r.currency ? `${fxLabel(r.currency, r.foreign)} (\u2248 ${rp(r.amount)}${r.rate ? ` @ ${rp(r.rate).replace("Rp ", "")}` : ""})` : rp(r.amount);
+          return { id: r.id, description: r.description, amount, kind: r.kind, wallet: w ? w.name : "?", category: c ? c.name : null, every: r.every, day: r.day, month: r.month, next: r.next, currency: r.currency || void 0 };
         }
         // Puts the next payment of each recurring bill on the list as a planned payment, `ahead` days before it's due.
         // Returns true when something was added (the caller saves).
         ensureRecurring(ahead = 10) {
           const t = today(), until = new Date(Date.parse(t + "T12:00:00Z") + ahead * 864e5).toISOString().slice(0, 10);
-          let added = false;
+          let added = this.applyFx();
           for (const r of this.recurring()) {
             for (let guard = 0; guard < 6 && r.next && r.next <= until; guard++) {
               const has = this.d.records.some((x) => x.recurring === r.id && x.date === r.next);
@@ -5554,7 +5658,8 @@ ${groups[n].map(fmt).join("\n")}
                   recurring: r.id,
                   source: "recurring",
                   created: now(),
-                  updated: now()
+                  updated: now(),
+                  ...r.currency ? { fx: { currency: r.currency, amount: r.foreign, rate: r.rate } } : {}
                 });
                 added = true;
               }
@@ -5710,7 +5815,7 @@ ${groups[n].map(fmt).join("\n")}
               const v = this.recurringView(r);
               return `${v.id} ${v.description} ${v.amount} every ${v.every}${v.every === "week" ? " (day " + v.day + ")" : " on day " + v.day}${v.every === "year" ? "/" + v.month : ""} from ${v.wallet}, next ${v.next}`;
             }),
-            upcoming_payments: this.records().filter((r) => r.planned && r.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 10).map((r) => `${r.id} ${r.date} ${r.description} ${rp(r.amount)}`),
+            upcoming_payments: this.records().filter((r) => r.planned && r.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 10).map((r) => `${r.id} ${r.date} ${r.description} ${rp(r.amount)}${r.fx ? ` (${fxLabel(r.fx.currency, r.fx.amount)} at today's rate; the bank's real charge may differ)` : ""}`),
             owed: this.debtsSummary().map((o) => `${o.person} ${o.direction === "i_owe" ? "is owed by you" : "owes you"} ${o.amount_rp}: ${o.items.join("; ")}`),
             goals: this.goals().map((g) => {
               const v = this.goalView(g);
@@ -36696,13 +36801,13 @@ IMPORTANT: In this chat you are running on a model that cannot use tools, so you
         },
         {
           name: "add_recurring",
-          description: `A bill or income that repeats: "BPJS 150rb every 10th from BCA", "Netflix 186rb tiap tanggal 5", "gaji tiap tanggal 25". Set once; before each due date it shows up as a planned payment with a reminder. every: month (day = day of month 1\u201331), week (day = 0 Sunday \u2026 6 Saturday) or year (day + month 1\u201312). Needs one of the user's wallets.`,
-          input_schema: { type: "object", properties: { description: { type: "string" }, amount: { type: "string" }, kind: { type: "string", enum: ["out", "in"] }, wallet: { type: "string" }, category: { type: "string" }, every: { type: "string", enum: ["month", "week", "year"] }, day: { type: "number" }, month: { type: "number" } }, required: ["description", "amount", "wallet", "every", "day"] }
+          description: `A bill or income that repeats: "BPJS 150rb every 10th from BCA", "Netflix 186rb tiap tanggal 5", "gaji tiap tanggal 25". Set once; before each due date it shows up as a planned payment with a reminder. every: month (day = day of month 1\u201331), week (day = 0 Sunday \u2026 6 Saturday) or year (day + month 1\u201312). Needs one of the user's wallets. A bill in another currency (a USD subscription like Claude, Google Workspace, Netflix US): pass currency (e.g. "USD") and amount in that currency ("61.54"); Scribble converts it to rupiah with the day's exchange rate and keeps the estimate up to date until it is paid. The bank's real charge can differ a little (its own rate, fees): when the user tells you the real amount, record that.`,
+          input_schema: { type: "object", properties: { description: { type: "string" }, amount: { type: "string" }, currency: { type: "string", description: "ISO code when the bill is not in rupiah, e.g. USD." }, kind: { type: "string", enum: ["out", "in"] }, wallet: { type: "string" }, category: { type: "string" }, every: { type: "string", enum: ["month", "week", "year"] }, day: { type: "number" }, month: { type: "number" } }, required: ["description", "amount", "wallet", "every", "day"] }
         },
         {
           name: "update_recurring",
           description: "Change or stop a recurring bill (by its id or description from money_overview). stop: true ends it.",
-          input_schema: { type: "object", properties: { id: { type: "string" }, amount: { type: "string" }, day: { type: "number" }, every: { type: "string", enum: ["month", "week", "year"] }, wallet: { type: "string" }, stop: { type: "boolean" } }, required: ["id"] }
+          input_schema: { type: "object", properties: { id: { type: "string" }, amount: { type: "string", description: "In the bill's own currency." }, currency: { type: "string", description: "Change the currency, e.g. USD (IDR for rupiah)." }, day: { type: "number" }, every: { type: "string", enum: ["month", "week", "year"] }, wallet: { type: "string" }, stop: { type: "boolean" } }, required: ["id"] }
         },
         {
           name: "mark_paid",
@@ -37589,6 +37694,16 @@ The time now: ${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 5)}.`;
             }
             const calls = resp.content.filter((b) => b.type === "tool_use");
             const bounced = calls.map((c) => c.name === "add_task" ? this.placeTask(c.input || {}) : null);
+            for (const c of calls) {
+              const inp = c.input || {};
+              if ((c.name === "add_recurring" || c.name === "update_recurring") && (inp.currency || /^\s*(\$|usd)/i.test(String(inp.amount || "")))) {
+                try {
+                  const m = this.money;
+                  if (m && await m.refreshFx(inp.currency || "USD")) m.save();
+                } catch {
+                }
+              }
+            }
             const decisions = await Promise.all(calls.map(
               (c, i) => bounced[i] ? { decision: "bounce", text: bounced[i] } : WRITE_TOOLS.has(c.name) && approve ? approve({ id: c.id, name: c.name, input: c.input || {} }) : { decision: "approve" }
             ));
@@ -39855,7 +39970,10 @@ Content-Type: application/octet-stream\r
         "replaces the doc with this name": "menggantikan dokumen dengan nama ini",
         Renamed: "Diganti namanya",
         "Hide amounts (blur)": "Sembunyikan nominal (blur)",
-        "Show amounts": "Tampilkan nominal"
+        "Show amounts": "Tampilkan nominal",
+        "{0}, at today's rate. The bank's real charge can differ a little.": "{0}, dengan kurs hari ini. Tagihan asli dari bank bisa sedikit berbeda.",
+        "At today's rate. The bank's real charge can differ a little.": "Dengan kurs hari ini. Tagihan asli dari bank bisa sedikit berbeda.",
+        "Rates by Exchange Rate API": "Kurs dari Exchange Rate API"
       };
     }
   });
@@ -40130,7 +40248,7 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
       module.exports = {
         name: "scribble-buddy",
         productName: "Scribble",
-        version: "1.34.3",
+        version: "1.35.0",
         description: "A tiny floating desktop buddy that takes notes and tracks tasks and projects, powered by Gemini or Claude.",
         main: "src/main.js",
         author: "Omniz",
@@ -40204,6 +40322,28 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
   var require_changelog = __commonJS({
     "../src/changelog.json"(exports, module) {
       module.exports = [
+        {
+          v: "1.35.0",
+          date: "2026-12-07",
+          en: [
+            {
+              title: "Added",
+              items: [
+                `**Bills in dollars.** A subscription billed in USD (or another currency) can now repeat on its own: tell your buddy "Claude 22 USD every 30th from Soundon" and it is saved in dollars, converted to rupiah with the day's exchange rate. The upcoming payment follows the rate every day until it is paid, and shows both amounts (USD 22 \u2248 Rp \u2026). The bank's real charge can differ a little; tell your buddy the real amount when it comes and it records that.`
+              ],
+              kind: "feature"
+            }
+          ],
+          id: [
+            {
+              title: "Baru",
+              items: [
+                '**Tagihan dalam dolar.** Langganan yang ditagih dalam USD (atau mata uang lain) sekarang bisa berulang otomatis: bilang ke buddy "Claude 22 USD tiap tanggal 30 dari Soundon" dan tagihannya disimpan dalam dolar, lalu dikonversi ke rupiah dengan kurs hari itu. Pembayaran yang akan datang mengikuti kurs setiap hari sampai dibayar, dan menampilkan dua nominal (USD 22 \u2248 Rp \u2026). Tagihan asli dari bank bisa sedikit berbeda; sebutkan nominal aslinya ke buddy saat tagihan keluar dan itu yang dicatat.'
+              ],
+              kind: "feature"
+            }
+          ]
+        },
         {
           v: "1.34.3",
           date: "2026-12-07",
@@ -40880,20 +41020,6 @@ Your buddy keeps this from your chats. Change or delete any line; it uses what's
                 `With some AI models (Gemini), the buddy's reply after saving was just "Here's how I'd file that:" instead of saying what it did. It now confirms what was done in one line.`
               ],
               kind: "fix"
-            }
-          ]
-        },
-        {
-          v: "1.27.1",
-          date: "2026-11-13",
-          en: [
-            {
-              title: "Added",
-              items: [
-                "**Tasks \u2192 Tree is editable in place**: \u270E (or double-click) renames a folder, section or project, and its tasks follow. Drag a project onto another folder or section to move it, or a section onto another folder. \u{1F4C4} opens a project's page.",
-                '**Right-click to add** in the Tree: on a folder, a new project, task or section there, or a new folder; on a project, a new task in it; on a section, a new project. "+ New" next to Open / Done / All does the same on touch screens.'
-              ],
-              kind: "feature"
             }
           ]
         }
@@ -42856,6 +42982,43 @@ ${brief}` }, ...blocks];
         m.load();
         return m;
       }
+      Money.fxFetch = async (cur) => {
+        const get = async (url, pick) => {
+          const ctl = new AbortController();
+          const tm = setTimeout(() => ctl.abort(), 8e3);
+          try {
+            const r = await fetch(url, { signal: ctl.signal });
+            if (!r.ok) return null;
+            return pick(await r.json());
+          } finally {
+            clearTimeout(tm);
+          }
+        };
+        try {
+          const v = await get(`https://open.er-api.com/v6/latest/${cur}`, (j) => j && j.rates && j.rates.IDR);
+          if (v > 0) return v;
+        } catch {
+        }
+        try {
+          const v = await get(`https://api.frankfurter.app/latest?from=${cur}&to=IDR`, (j) => j && j.rates && j.rates.IDR);
+          if (v > 0) return v;
+        } catch {
+        }
+        return null;
+      };
+      async function refreshMoneyFx() {
+        try {
+          const m = money();
+          if (!m.fxCurrencies().length) return;
+          if (await m.refreshAllFx()) {
+            m.ensureRecurring();
+            m.save();
+            sendPanel("money:changed");
+            scheduleSync(3e3);
+          }
+        } catch {
+        }
+      }
       var moneyOp = (fn, label = "Money change") => async (_e, ...args) => {
         notebook.begin(I18n.t(label));
         try {
@@ -43067,7 +43230,7 @@ ${brief}` }, ...blocks];
         if (m.ensureRecurring()) m.save();
         return {
           recurring: m.recurring().map((r) => ({ ...m.recurringView(r), amountN: r.amount })),
-          upcoming: m.records().filter((r) => r.planned && r.date >= localDate()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map((r) => ({ id: r.id, date: r.date, description: r.description, amount: r.amount, recurring: !!r.recurring })),
+          upcoming: m.records().filter((r) => r.planned && r.date >= localDate()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map((r) => ({ id: r.id, date: r.date, description: r.description, amount: r.amount, recurring: !!r.recurring, fx: m.recordView(r).fx })),
           owed: m.debtsSummary(),
           goals: m.goals().map((g) => m.goalView(g))
         };
@@ -44366,6 +44529,11 @@ It starts ${left > 0 ? `in ${left} minutes` : "now"}.`,
         }
         if (config.money === true) {
           const m = money(), T = I18n.t;
+          if (st.lastFx !== today) {
+            st.lastFx = today;
+            changed = true;
+            refreshMoneyFx();
+          }
           if (st.lastRecurring !== today) {
             if (m.ensureRecurring(Math.max(10, Number(r.billsAhead) || 0))) {
               m.save();

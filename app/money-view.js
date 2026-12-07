@@ -75,10 +75,15 @@
     const bills = card('Bills coming up', p.upcoming.length || p.recurring.length ? null : 'Tell your buddy about bills that repeat, like "BPJS 150rb every 10th from BCA".');
     for (const u of p.upcoming.slice(0, 6)) {
       const row = h('div', 'mn-prow');
-      row.append(h('span', 'mn-pd', day(u.date)), h('span', 'mn-pt', (u.recurring ? '↻ ' : '') + u.description), h('b', '', rp(u.amount)));
+      const amt = h('b', '', (u.fx ? '≈ ' : '') + rp(u.amount)); if (u.fx) amt.title = t('{0}, at today\'s rate. The bank\'s real charge can differ a little.', u.fx);
+      row.append(h('span', 'mn-pd', day(u.date)), h('span', 'mn-pt', (u.recurring ? '↻ ' : '') + u.description + (u.fx ? ` · ${u.fx.split(' @')[0]}` : '')), amt);
       const b = h('button', 'link', t('Paid')); b.title = t('It happened: count it in the wallet now');
       b.addEventListener('click', async () => done(await S.moneyMarkPaid(u.id)));
       row.append(b); bills.append(row);
+    }
+    if (p.upcoming.some((u) => u.fx) || p.recurring.some((r) => r.currency)) {
+      // the free rate source asks for a credit where its rates are shown
+      const cr = h('small', 'mn-plan-hint'); const a = h('a', '', t('Rates by Exchange Rate API')); a.href = 'https://www.exchangerate-api.com'; a.target = '_blank'; a.rel = 'noopener'; cr.append(a); bills.append(cr);
     }
     if (p.recurring.length) {
       const det = h('details', 'mn-rec'); det.append(h('summary', '', `${t('Repeats')} (${p.recurring.length})`));
